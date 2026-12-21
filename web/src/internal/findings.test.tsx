@@ -205,7 +205,7 @@ describe("CVSS in findings", () => {
     expect(within(form).getByRole("option", { name: "From CVSS (Critical)" })).toBeDefined();
     expect(within(form).queryByLabelText(/Reason for overriding/)).toBeNull();
     fireEvent.click(within(form).getByRole("button", { name: "Add finding" }));
-    expect((await screen.findByRole("status", {}, { timeout: 2000 })).textContent).toBe("The finding “RCE” was added.");
+    expect((await screen.findByRole("status")).textContent).toBe("The finding “RCE” was added.");
     const [body] = await bodiesOf(fetchMock, `POST ${base}`);
     expect(body).toMatchObject({ title: "RCE", cvss: v31 });
     expect(body).not.toHaveProperty("severity");

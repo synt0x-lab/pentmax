@@ -8,5 +8,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
     restoreMocks: true,
+    // Above Testing Library's 5 s wait (src/test-setup.ts), so that a test
+    // that waits in vain fails with the DOM it waited on, not a bare timeout.
+    testTimeout: 15_000,
   },
 });
