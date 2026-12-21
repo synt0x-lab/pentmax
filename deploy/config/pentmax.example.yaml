@@ -198,9 +198,9 @@ monitoring:
   min_free_percent: 10          # PENTMAX_MONITORING_MIN_FREE_PERCENT (0–50)
 
 backup:
-  # age public keys that `pentmax backup create` encrypts archives to,
-  # separated by commas or spaces: "age1…" (X25519) or
-  # "age1pq1…" (post-quantum hybrid). Required by `backup create`. Not a
+  # Post-quantum age public keys ("age1pq1…") that `pentmax backup create`
+  # encrypts archives to, separated by commas or spaces; X25519 keys
+  # ("age1…") are refused. Required by `backup create`. Not a
   # secret: the identity that decrypts stays off this host
   # (`pentmax backup keygen` makes a pair).
   recipients: ""                # PENTMAX_BACKUP_RECIPIENTS (at most 16)

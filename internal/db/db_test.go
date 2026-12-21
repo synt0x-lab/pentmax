@@ -207,7 +207,7 @@ func TestSessionCheckReportsAllProblems(t *testing.T) {
 func TestCheckServerVersion(t *testing.T) {
 	t.Parallel()
 
-	for _, v := range []string{"8.4.0", "8.4.13", "8.4.13-log", "9.1.0"} {
+	for _, v := range []string{"8.4.0", "8.4.13", "8.4.13.1", "8.4.13-log", "9.1.0"} {
 		if err := checkServerVersion(v); err != nil {
 			t.Errorf("checkServerVersion(%q) = %v, want nil", v, err)
 		}

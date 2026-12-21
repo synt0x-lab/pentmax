@@ -11,6 +11,28 @@ The release workflow publishes the section of a tag as its release notes:
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
+### Changed
+
+- **Breaking:** backups are encrypted to post-quantum age keys only.
+  `backup.recipients` (`PENTMAX_BACKUP_RECIPIENTS`) refuses X25519 keys
+  (`age1…`), and a configuration that still holds one is rejected: create a
+  new key with `pentmax backup keygen` and replace it. `backup keygen`
+  always makes a post-quantum key (`age1pq1…`); its `-pq` flag is gone.
+  Existing archives can still be verified and restored with their old
+  identity file, so keep that file as long as the archives.
+- Dependencies: the distroless base image of the three images, age 1.4.0,
+  TanStack Query 5.108.6 and the bundled fonts 5.3.1; goldmark 1.8.7 and
+  go-sql-driver/mysql 1.11.0 in the Caddy build.
+- CI: findings with a reviewed `nosemgrep` exception no longer open GitHub
+  code scanning alerts.
+
+### Security
+
+- MySQL 8.4.13.1 (LTS) in the Compose stack: Oracle's critical security
+  patch update of November 2026.
+
 ## [0.1.0] - 2026-12-21
 
 The first release of Pentmax, a self-hosted platform for the lifecycle of
@@ -76,5 +98,6 @@ client portal, remediation and retests.
 - DOCX reports are checked with LibreOffice in CI and end with a
   paragraph as Word writes them.
 
-[Unreleased]: https://github.com/synt0x-lab/pentmax/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/synt0x-lab/pentmax/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/synt0x-lab/pentmax/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/synt0x-lab/pentmax/releases/tag/v0.1.0

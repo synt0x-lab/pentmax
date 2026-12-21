@@ -862,9 +862,10 @@ const (
 	maxBackupMaxAge     = 31 * day
 )
 
-// BackupRecipients parses backup.recipients: age public keys (X25519
-// "age1…" or the post-quantum hybrid "age1pq1…") separated by commas or
-// white space. Duplicates are refused. Passphrase (scrypt) recipients do not
+// BackupRecipients parses backup.recipients: post-quantum age
+// public keys ("age1pq1…") separated by commas or white space. X25519 keys
+// ("age1…") are refused: archives copied today could be decrypted by a
+// future quantum computer. Duplicates are refused. Passphrase (scrypt) recipients do not
 // exist in this syntax, so nothing on the server can decrypt an archive.
 func BackupRecipients(s string) ([]age.Recipient, error) {
 	const path = "backup.recipients"
@@ -882,9 +883,9 @@ func BackupRecipients(s string) ([]age.Recipient, error) {
 			return nil, keyError(path, false, "recipient %d is a duplicate", i+1)
 		}
 		seen[f] = true
-		rs, err := age.ParseRecipients(strings.NewReader(f))
+		rs, err := age.ParsePostQuantumRecipients(strings.NewReader(f))
 		if err != nil || len(rs) != 1 {
-			return nil, keyError(path, false, "recipient %d is not an age public key (age1… or age1pq1…)", i+1)
+			return nil, keyError(path, false, "recipient %d is not a post-quantum age public key (age1pq1…); X25519 keys (age1…) are not accepted, create a key with 'pentmax backup keygen'", i+1)
 		}
 		out = append(out, rs[0])
 	}

@@ -192,7 +192,8 @@ Keep these at their defaults unless you know why:
   command shows nothing under it. Audit keys: append a line and keep the
   old ones.
 - **The backup identity** (`backup.key`) never lives on the pentmax host.
-  The host holds only the public key (`PENTMAX_BACKUP_RECIPIENTS`).
+  The host holds only the public key (`PENTMAX_BACKUP_RECIPIENTS`), which
+  must be a post-quantum one (`age1pq1…`).
 
 ## 7. Database
 

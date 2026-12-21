@@ -423,8 +423,7 @@ type Monitoring struct {
 
 // Backup configures backups.
 type Backup struct {
-	// Recipients are the age public keys (age1…, or age1pq1… for the
-	// post-quantum hybrid) that `pentmax backup create` encrypts archives
+	// Recipients are the post-quantum age public keys (age1pq1…) that `pentmax backup create` encrypts archives
 	// to, separated by commas or spaces. They are not secrets: the matching
 	// identities, which decrypt, stay off the server.
 	Recipients string `yaml:"recipients"`

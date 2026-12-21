@@ -105,6 +105,8 @@ tasks:
         --sarif-output=bin/sarif/opengrep.sarif
         --exclude .opengrep --exclude node_modules --exclude dist --exclude bin --exclude .tools
         --exclude forblog --exclude '*.gen.ts' . > /dev/null
+      # GitHub would open an alert for every finding with a nosemgrep comment.
+      - go run ./scripts/sariffilter bin/sarif/opengrep.sarif
       # zizmor exits non-zero when it finds something; the report is what counts.
       - >-
         "$(go run ./scripts/toolfetch zizmor)" --no-progress --format sarif .github/ > bin/sarif/zizmor.sarif

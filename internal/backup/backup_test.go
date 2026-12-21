@@ -256,7 +256,7 @@ func (f fakeArchive) build(t *testing.T, r age.Recipient) []byte {
 // errors.
 func TestReaderChecks(t *testing.T) {
 	t.Parallel()
-	k, err := age.GenerateX25519Identity()
+	k, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,9 +276,19 @@ func TestReaderChecks(t *testing.T) {
 		t.Errorf("summary = %+v", s)
 	}
 
-	other, _ := age.GenerateX25519Identity()
+	other, _ := age.GenerateHybridIdentity()
 	if _, err := verifyArchive(validArchive(t).build(t, k.Recipient()), other); !IsArchiveError(err) {
 		t.Errorf("wrong identity: %v", err)
+	}
+
+	// Archives made for an X25519 key, before only post-quantum recipients
+	// were accepted, stay readable.
+	legacy, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: see above.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifyArchive(validArchive(t).build(t, legacy.Recipient()), legacy); err != nil {
+		t.Errorf("X25519 archive: %v", err)
 	}
 
 	for name, mutate := range map[string]func(f *fakeArchive){
@@ -354,7 +364,7 @@ func TestReaderChecks(t *testing.T) {
 // its key so that the caller can remove it (blobs).
 func TestChangedBetweenPasses(t *testing.T) {
 	t.Parallel()
-	k, _ := age.GenerateX25519Identity()
+	k, _ := age.GenerateHybridIdentity()
 	keys := keyring(t, testAuditKey)
 	first := validArchive(t)
 	_, digests, err := verify(t.Context(), bytes.NewReader(first.build(t, k.Recipient())), []age.Identity{k}, keys)

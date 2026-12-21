@@ -52,11 +52,11 @@ Subcommands:
           the migration account and needs every key ring the data uses.
           Start the server only afterwards. Sessions are not restored:
           everyone signs in again.
-  keygen  -out FILE [-pq]
-          Create an age identity in FILE (mode 0600, never overwritten) and
-          print its public key for backup.recipients. Keep FILE off the
-          server: it decrypts every backup. -pq makes a post-quantum hybrid
-          key (age1pq1…).
+  keygen  -out FILE
+          Create a post-quantum age identity in FILE (mode 0600, never
+          overwritten) and print its public key (age1pq1…) for
+          backup.recipients. Keep FILE off the server: it decrypts every
+          backup.
 
 Keys: the archive holds no key ring. Back up the audit, storage, MFA and
 vault key files separately; a restore refuses an archive whose data needs a
@@ -94,7 +94,6 @@ func runBackup(ctx context.Context, args []string, e env) int {
 	in := fs.String("in", "", "archive to read")
 	identity := fs.String("identity", "", "age identity file that decrypts the archive")
 	yes := fs.Bool("yes", false, "confirm 'restore'")
-	pq := fs.Bool("pq", false, "post-quantum hybrid key (keygen)")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
@@ -113,11 +112,11 @@ func runBackup(ctx context.Context, args []string, e env) int {
 	}
 	switch sub {
 	case "create":
-		if *out == "" || *in != "" || *identity != "" || *yes || *pq {
+		if *out == "" || *in != "" || *identity != "" || *yes {
 			return usageErr("needs -out FILE (or -out -) and no other flags but -config")
 		}
 	case "verify", "restore":
-		if *in == "" || *identity == "" || *out != "" || *pq {
+		if *in == "" || *identity == "" || *out != "" {
 			return usageErr("needs -in FILE and -identity FILE")
 		}
 		if sub == "restore" && !*yes {
@@ -128,9 +127,9 @@ func runBackup(ctx context.Context, args []string, e env) int {
 		}
 	case "keygen":
 		if *out == "" || *in != "" || *identity != "" || *yes || *configFile != "" {
-			return usageErr("needs -out FILE (and optionally -pq)")
+			return usageErr("needs -out FILE and no other flags")
 		}
-		return backupKeygen(e, *out, *pq)
+		return backupKeygen(e, *out)
 	}
 
 	purpose := map[string]config.Purpose{
@@ -151,23 +150,13 @@ func runBackup(ctx context.Context, args []string, e env) int {
 	}
 }
 
-func backupKeygen(e env, out string, pq bool) int {
-	var secret, public string
-	if pq {
-		k, err := age.GenerateHybridIdentity()
-		if err != nil {
-			_, _ = fmt.Fprintf(e.stderr, "pentmax backup keygen: %v\n", err)
-			return exitError
-		}
-		secret, public = k.String(), k.Recipient().String()
-	} else {
-		k, err := age.GenerateX25519Identity()
-		if err != nil {
-			_, _ = fmt.Fprintf(e.stderr, "pentmax backup keygen: %v\n", err)
-			return exitError
-		}
-		secret, public = k.String(), k.Recipient().String()
+func backupKeygen(e env, out string) int {
+	k, err := age.GenerateHybridIdentity()
+	if err != nil {
+		_, _ = fmt.Fprintf(e.stderr, "pentmax backup keygen: %v\n", err)
+		return exitError
 	}
+	secret, public := k.String(), k.Recipient().String()
 	f, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the operator names the file.
 	if err != nil {
 		_, _ = fmt.Fprintf(e.stderr, "pentmax backup keygen: %v (an existing file is never overwritten)\n", err)

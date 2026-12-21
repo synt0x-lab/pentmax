@@ -43,8 +43,8 @@ import (
 )
 
 // Image is the MySQL image used by the tests, pinned by digest (MySQL
-// 8.4.13, multi-arch index). Update together with the Compose files.
-const Image = "mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
+// 8.4.13.1, multi-arch index). Update together with the Compose files.
+const Image = "mysql:8.4@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac"
 
 const (
 	scriptInContainer = "/docker-entrypoint-initdb.d/10-pentmax-users.sh"

@@ -255,9 +255,9 @@ func newTarget(t *testing.T) *target {
 	return &target{cfg: cfg, mig: mig, files: volume(t, "restored-files"), tmpls: volume(t, "restored-templates")}
 }
 
-func newIdentity(t *testing.T) *age.X25519Identity {
+func newIdentity(t *testing.T) *age.HybridIdentity {
 	t.Helper()
-	k, err := age.GenerateX25519Identity()
+	k, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -528,12 +528,17 @@ archive. Neither half is useful alone, which is the point.
 
    ```sh
    docker run --rm -v "$PWD:/out" -u "$(id -u)" pentmax:local backup keygen -out /out/backup.key
-   # prints age1…; -pq makes a post-quantum hybrid key (age1pq1…)
+   # prints the public key: age1pq1… (post-quantum, about 2,000 characters)
    ```
 
    Set the printed public key as `PENTMAX_BACKUP_RECIPIENTS` in
    `deploy/.env`. Several keys, comma-separated, let any one of them
    decrypt (for example a second key in a safe).
+
+   Only post-quantum keys are accepted. If you still have an X25519 key
+   (`age1…`, made by pentmax 0.1.0), create a new one and replace it. Keep
+   the old identity file as long as you keep archives made with it: they
+   can still be verified and restored.
 2. **Schedule backups.** The directory must be writable by uid 65532:
 
    ```sh

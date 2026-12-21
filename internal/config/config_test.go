@@ -1047,22 +1047,28 @@ func TestSecretUnmarshalYAMLError(t *testing.T) {
 func TestBackupConfig(t *testing.T) {
 	t.Parallel()
 
-	x, err := age.GenerateX25519Identity()
+	x, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	pq, err := age.GenerateHybridIdentity()
+	second, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	both := x.Recipient().String() + ",\n " + pq.Recipient().String()
+	legacy, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: the test shows that X25519 keys are refused.
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := x.Recipient().String() + ",\n " + second.Recipient().String()
 	if rs, err := BackupRecipients(both); err != nil || len(rs) != 2 {
-		t.Fatalf("BackupRecipients(x25519, hybrid) = %d, %v", len(rs), err)
+		t.Fatalf("BackupRecipients(two keys) = %d, %v", len(rs), err)
 	}
 	for name, bad := range map[string]string{
 		"empty":      " , ",
 		"duplicate":  x.Recipient().String() + " " + x.Recipient().String(),
 		"identity":   x.String(),
+		"x25519":     legacy.Recipient().String(),
+		"mixed":      x.Recipient().String() + "," + legacy.Recipient().String(),
 		"not a key":  "age1notakey",
 		"ssh key":    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl",
 		"too many":   strings.Repeat(x.Recipient().String()+"x ", MaxBackupRecipients+1),

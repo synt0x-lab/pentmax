@@ -42,8 +42,8 @@ x-hardened: &hardened
 
 x-mysql: &mysql
   <<: *hardened
-  # Oracle MySQL 8.4.13; keep in sync with internal/db/dbtest.Image.
-  image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+  # Oracle MySQL 8.4.13.1; keep in sync with internal/db/dbtest.Image.
+  image: mysql:8.4@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
   # The image's mysql user. The entrypoint supports running unprivileged;
   # named volumes inherit the image's ownership of /var/lib/mysql.
   user: "999:999"
@@ -192,7 +192,7 @@ services:
         limits: { cpus: "1.0", memory: 1152m, pids: 256 }
 
   # Encrypted backup, one-shot, next to the running stack:
-  #   PENTMAX_BACKUP_RECIPIENTS=age1... \
+  #   PENTMAX_BACKUP_RECIPIENTS=age1pq1... \
   #   docker compose -f deploy/compose.yaml --profile backup run --rm backup
   # The archive lands in ${PENTMAX_BACKUP_DIR:-./backups} (writable by
   # uid 65532). It needs the application account and the audit keys only:

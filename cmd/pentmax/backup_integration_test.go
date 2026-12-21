@@ -28,7 +28,7 @@ func TestBackupCommands(t *testing.T) {
 	identity := filepath.Join(dir, "backup.key")
 	code, stdout, stderr := runCmd(t, ctx, nil, "backup", "keygen", "-out", identity)
 	public := strings.TrimSpace(stdout)
-	if code != exitOK || !strings.HasPrefix(public, "age1") {
+	if code != exitOK || !strings.HasPrefix(public, "age1pq1") {
 		t.Fatalf("keygen: code=%d\n%s\n%s", code, stdout, stderr)
 	}
 	if st, err := os.Stat(identity); err != nil || (st.Mode().Perm()&0o077 != 0 && os.PathSeparator == '/') {
