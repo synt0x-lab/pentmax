@@ -28,6 +28,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -76,6 +77,13 @@ type Server struct {
 	// out of their cleanup time while waiting. Waiting
 	// for the slot is not counted against a drop's own timeout.
 	dropSlot chan struct{}
+	// docker serializes the Docker API calls on the container.
+	// testcontainers-go's CopyToContainer closes the provider's Docker
+	// client when it returns, and the client's HTTP transport is shared by
+	// every call on the container: a request of a parallel test in flight at
+	// that moment failed with "http: CloseIdleConnections called" (the
+	// archive PUT is not idempotent, so net/http does not retry it).
+	docker sync.Mutex
 }
 
 // Main starts the server, runs the tests and stops the server. Use it from
@@ -337,7 +345,10 @@ func (s *Server) NewDatabase(ctx context.Context) (cfg config.Database, drop fun
 	dir := "/tmp/" + name
 	appFile, migFile := dir+"/app", dir+"/mig"
 	for path, secret := range map[string]config.Secret{appFile: cfg.AppPassword, migFile: cfg.MigratePassword} {
-		if err := s.container.CopyToContainer(ctx, []byte(secret.Reveal()), path, 0o444); err != nil {
+		s.docker.Lock()
+		err := s.container.CopyToContainer(ctx, []byte(secret.Reveal()), path, 0o444)
+		s.docker.Unlock()
+		if err != nil {
 			return cfg, nil, fmt.Errorf("copying secret: %w", err)
 		}
 	}
@@ -382,6 +393,8 @@ func (s *Server) Terminate(ctx context.Context) error {
 // Exec runs cmd in the container with additional environment variables and
 // returns its combined output; a non-zero exit status is an error.
 func (s *Server) Exec(ctx context.Context, cmd []string, env ...string) (string, error) {
+	s.docker.Lock()
+	defer s.docker.Unlock()
 	code, r, err := s.container.Exec(ctx, cmd, tcexec.Multiplexed(), tcexec.WithEnv(env))
 	if err != nil {
 		return "", err
