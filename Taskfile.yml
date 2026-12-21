@@ -288,6 +288,9 @@ tasks:
       # Four packages at a time: each starts a MySQL container with its data
       # in memory; more peaked at all but 0.5 GiB of 15 GiB free.
       - go test -race -shuffle=on -count=1 -p 4 -tags integration ./...
+      # The sign-in timing test skips itself under -race and runs here
+      # alone, so no other package competes for the CPU while it measures.
+      - go test -count=1 -tags integration -run '^TestSignInTimingDoesNotRevealAccounts$' -v ./internal/auth/
 
   test:docx:
     desc: The delivered DOCX (default, declared sections, retest) load and convert in LibreOffice (needs soffice). DOCX_OUT=/absolute/dir keeps the files for a manual Word check

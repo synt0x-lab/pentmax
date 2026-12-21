@@ -330,7 +330,17 @@ func mustCreate(t *testing.T, e *env, email string, role identity.Role) id.ID {
 // so that load drift cancels out. The test is deliberately not parallel:
 // the other tests of this package share its MySQL server, and their
 // commits made single runs differ by over 100 ms in either direction.
+//
+// It is skipped under the race detector and runs alone instead (`task
+// test:integration` runs it in a second step, without -race and without
+// other packages): on a 4-vCPU CI runner, -race and three other packages
+// running at the same time made a sign-in take 0.5–1.5 s, and the paired
+// differences reached 230 ms in random directions, with no account
+// consistently slower or faster.
 func TestSignInTimingDoesNotRevealAccounts(t *testing.T) {
+	if raceEnabled {
+		t.Skip("timing is not comparable under the race detector; task test:integration runs this test alone without -race")
+	}
 	e := newEnv(t, NewHasher())
 	dora := mustCreate(t, e, "dora@example.test", identity.RolePentester)
 	if _, err := e.svc.db.ExecContext(t.Context(), "UPDATE users SET deactivated_at = NOW(6) WHERE id = ?", dora); err != nil {
