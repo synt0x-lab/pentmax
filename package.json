@@ -1,0 +1,16 @@
+{
+  "name": "pentmax-workspace",
+  "private": true,
+  "description": "pnpm workspace root for Pentmax frontend tooling (build-time only).",
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@12.27.0",
+  "engines": {
+    "node": ">=26.0.0",
+    "pnpm": ">=12.27.0"
+  },
+  "scripts": {
+    "lint": "pnpm --recursive run lint",
+    "typecheck": "pnpm --recursive run typecheck",
+    "test": "pnpm --recursive run test"
+  }
+}

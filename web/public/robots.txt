@@ -1,0 +1,4 @@
+# Pentmax holds confidential client data; nothing here is meant for search
+# engines.
+User-agent: *
+Disallow: /

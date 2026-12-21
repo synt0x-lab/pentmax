@@ -1,0 +1,415 @@
+# Pentmax Docker Compose stack. Run from the repository root:
+#
+#   task prod:secrets                       # once: random secrets in deploy/secrets/
+#   docker compose -f deploy/compose.yaml --profile prod up -d --build
+#   task compose:verify                     # health + hardening checks
+#
+# Profiles:
+#   prod  caddy (TLS, the only published ports) -> pentmax -> mysql, plus the
+#         one-shot `migrate` service that runs before pentmax starts and
+#         the renderer that pentmax sends report bundles to.
+#   dev   mysql-dev only, published on 127.0.0.1:${DEV_DB_PORT:-3306}; the
+#         application runs on the host (`task run`, `task dev:web`).
+#   backup   one-shot `backup create` next to the running prod stack.
+#   restore  one-shot `backup restore` into an empty schema and volumes
+#            (procedure in deploy/README.md).
+#
+# Networks:
+#   edge      caddy only; the network with internet access and published ports.
+#   frontend  caddy <-> pentmax, internal (no route to the internet). Fixed
+#             subnet; pentmax trusts X-Forwarded-For only from it.
+#   backend   pentmax/migrate <-> mysql, internal.
+#   render    pentmax <-> renderer, internal. The renderer sits on no other
+#             network: it reaches neither the database nor the internet
+#             (`task compose:verify` probes it from inside).
+#   mail      pentmax <-> smtp-forward, internal.
+#   mail-egress  smtp-forward only; the one network with a route out besides
+#             edge. The forwarder relays TCP to the configured SMTP host and
+#             port and nowhere else.
+# pentmax therefore has no egress at all: its mail leaves through the
+# forwarder, and TLS runs end to end between pentmax and the SMTP server, so
+# the forwarder sees only ciphertext.
+
+name: pentmax
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-mysql: &mysql
+  <<: *hardened
+  # Oracle MySQL 8.4.13; keep in sync with internal/db/dbtest.Image.
+  image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+  # The image's mysql user. The entrypoint supports running unprivileged;
+  # named volumes inherit the image's ownership of /var/lib/mysql.
+  user: "999:999"
+  # With binary logging on (the 8.4 default), the non-SUPER migrate account
+  # may create the audit log's append-only triggers only with this option.
+  # It permits stored programs by any account with
+  # CREATE ROUTINE/TRIGGER; only migrate has those.
+  command: ["--log-bin-trust-function-creators=ON"]
+  environment:
+    MYSQL_ROOT_PASSWORD_FILE: /run/secrets/db_root_password
+  secrets: [db_root_password, db_app_password, db_migrate_password]
+  tmpfs:
+    - /tmp:size=256m,mode=1777
+    - /var/run/mysqld:size=1m,uid=999,gid=999,mode=0755
+  healthcheck:
+    # "mysqld is alive" even when access is denied: no credentials needed.
+    # The entrypoint's temporary init server has networking disabled, so the
+    # check only passes once the real server listens.
+    test: ["CMD", "mysqladmin", "ping", "--silent", "--protocol=TCP", "-h", "127.0.0.1"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+    start_period: 60s
+  deploy:
+    resources:
+      limits: { cpus: "1.0", memory: 1g, pids: 256 }
+
+x-pentmax: &pentmax
+  <<: *hardened
+  image: ${PENTMAX_IMAGE:-pentmax:local}
+  build:
+    context: ..
+    args:
+      VERSION: ${PENTMAX_VERSION:-dev}
+      REVISION: ${PENTMAX_REVISION:-}
+  user: "65532:65532"
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+
+services:
+  mysql:
+    <<: *mysql
+    profiles: [prod]
+    restart: unless-stopped
+    networks: [backend]
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+
+  migrate:
+    <<: *pentmax
+    profiles: [prod]
+    command: ["migrate", "up"]
+    restart: "no"
+    healthcheck: { disable: true }
+    networks: [backend]
+    environment:
+      PENTMAX_DATABASE_HOST: mysql
+      PENTMAX_DATABASE_MIGRATE_PASSWORD_FILE: /run/secrets/db_migrate_password
+    secrets: [db_migrate_password]
+    depends_on:
+      mysql: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m, pids: 256 }
+
+  pentmax:
+    <<: *pentmax
+    profiles: [prod]
+    command: ["serve"]
+    restart: unless-stopped
+    networks: [frontend, backend, render, mail]
+    # Further settings (session timeouts, retention, portal address, …) as
+    # PENTMAX_* lines in deploy/pentmax.env; see pentmax.env.example. The
+    # variables below take precedence, so the file cannot change what the
+    # stack depends on, and pentmax refuses unknown PENTMAX_* names at start.
+    env_file:
+      - path: ./pentmax.env
+        required: false
+    environment:
+      PENTMAX_SERVER_LISTEN_ADDRESS: ":8080"
+      PENTMAX_DATABASE_HOST: mysql
+      PENTMAX_LOG_LEVEL: ${PENTMAX_LOG_LEVEL:-info}
+      PENTMAX_DATABASE_APP_PASSWORD_FILE: /run/secrets/db_app_password
+      # Requests arrive through caddy, which replaces any client-supplied
+      # X-Forwarded-For with the real peer address. Only caddy and pentmax
+      # sit on the frontend network, so trusting it is trusting caddy.
+      PENTMAX_SERVER_TRUSTED_PROXIES: ${PENTMAX_FRONTEND_SUBNET:-172.31.250.0/28}
+      # HMAC keys of the audit hash chain, one per line, newest last.
+      PENTMAX_AUDIT_KEYS_FILE: /run/secrets/audit_keys
+      # Key-encryption keys of the file storage, one per line, newest last.
+      # Losing them loses every stored file: back them up apart
+      # from the database and the files volume.
+      PENTMAX_STORAGE_KEYS_FILE: /run/secrets/storage_keys
+      # Keys of the TOTP secrets and security key records, one per line,
+      # newest last. Losing them disables every second factor:
+      # back them up like storage_keys.
+      PENTMAX_MFA_KEYS_FILE: /run/secrets/mfa_keys
+      # Keys of the credential vault, one per line, newest last.
+      # Losing them makes every stored client credential unreadable; back
+      # them up apart from the database backups.
+      PENTMAX_VAULT_KEYS_FILE: /run/secrets/vault_keys
+      # Security keys (WebAuthn) are bound to the site's domain and the exact
+      # origin users open. A non-default HTTPS port belongs in the
+      # origin.
+      PENTMAX_MFA_WEBAUTHN_RP_ID: ${PENTMAX_SITE_ADDRESS:-localhost}
+      PENTMAX_MFA_WEBAUTHN_ORIGINS: https://${PENTMAX_SITE_ADDRESS:-localhost}:${PENTMAX_HTTPS_PORT:-443}
+      # Encrypted files on the pentmax-files volume. The S3 backend needs
+      # egress to the object store: add a network for it deliberately.
+      PENTMAX_STORAGE_BACKEND: volume
+      PENTMAX_STORAGE_PATH: /var/lib/pentmax/files
+      # Soft limit for Go's garbage collector below the container's 1152 MiB.
+      # These bounded peaks can coincide: two password hashes
+      # (2 × 64 MiB), an image rendition (128 MiB decoded + 64 MiB encoded), one report render (bundle + output, up to
+      # renderer.max_bundle_bytes + max_output_bytes = 2 × 256 MiB; a
+      # version's PDF and DOCX share the output limit) and one
+      # tool import (64 MiB), plus a 64 MiB baseline: 960 MiB.
+      # pentmax refuses to start when the sum exceeds GOMEMLIMIT. Raise both
+      # limits together.
+      GOMEMLIMIT: 1024MiB
+      # The renderer container; the token is shared with it.
+      PENTMAX_RENDERER_URL: http://renderer:8090
+      PENTMAX_RENDERER_TOKEN_FILE: /run/secrets/renderer_token
+      # Outbound mail: the SMTP server comes from deploy/.env, so
+      # that pentmax and the forwarder agree on it. pentmax connects through
+      # the forwarder but verifies the certificate for PENTMAX_MAIL_SMTP_HOST.
+      # Sender, user name and TLS mode go in deploy/pentmax.env; the password
+      # in deploy/secrets/smtp_password with
+      # PENTMAX_MAIL_PASSWORD_FILE=/run/secrets/smtp_password.
+      PENTMAX_MAIL_SMTP_HOST: ${PENTMAX_MAIL_SMTP_HOST:-}
+      PENTMAX_MAIL_SMTP_PORT: ${PENTMAX_MAIL_SMTP_PORT:-587}
+      PENTMAX_MAIL_CONNECT_ADDRESS: smtp-forward:2525
+    secrets: [db_app_password, audit_keys, storage_keys, mfa_keys, vault_keys, renderer_token, smtp_password]
+    volumes:
+      # The image creates the directory owned by 65532 with mode 0700; a new
+      # named volume inherits that.
+      - pentmax-files:/var/lib/pentmax/files
+      # Report template versions: uploads only, not encrypted.
+      # Back it up with the database.
+      - pentmax-templates:/var/lib/pentmax/templates
+    depends_on:
+      mysql: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1152m, pids: 256 }
+
+  # Encrypted backup, one-shot, next to the running stack:
+  #   PENTMAX_BACKUP_RECIPIENTS=age1... \
+  #   docker compose -f deploy/compose.yaml --profile backup run --rm backup
+  # The archive lands in ${PENTMAX_BACKUP_DIR:-./backups} (writable by
+  # uid 65532). It needs the application account and the audit keys only:
+  # stored files are copied still encrypted, and no key ring goes into the
+  # archive. Copy archives off the host; see deploy/README.md.
+  backup:
+    <<: *pentmax
+    profiles: [backup]
+    # A directory: the archive is named pentmax-<UTC time>.age.
+    command: ["backup", "create", "-out", "/backups/"]
+    restart: "no"
+    healthcheck: { disable: true }
+    networks: [backend]
+    environment:
+      PENTMAX_DATABASE_HOST: mysql
+      PENTMAX_DATABASE_APP_PASSWORD_FILE: /run/secrets/db_app_password
+      PENTMAX_AUDIT_KEYS_FILE: /run/secrets/audit_keys
+      PENTMAX_BACKUP_RECIPIENTS: ${PENTMAX_BACKUP_RECIPIENTS:-}
+      PENTMAX_STORAGE_BACKEND: volume
+      PENTMAX_STORAGE_PATH: /var/lib/pentmax/files
+    secrets: [db_app_password, audit_keys]
+    volumes:
+      - pentmax-files:/var/lib/pentmax/files:ro
+      - pentmax-templates:/var/lib/pentmax/templates:ro
+      - ${PENTMAX_BACKUP_DIR:-./backups}:/backups
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m, pids: 64 }
+
+  # Restore into an EMPTY schema and EMPTY volumes, with the
+  # server stopped; the procedure is in deploy/README.md. Reads
+  # ${PENTMAX_RESTORE_DIR:-./restore}/${PENTMAX_RESTORE_FILE} and the age
+  # identity in .../identity. Needs the migration account and every key ring.
+  restore:
+    <<: *pentmax
+    profiles: [restore]
+    command: ["backup", "restore", "-in", "/restore/${PENTMAX_RESTORE_FILE:-pentmax.age}", "-identity", "/restore/identity", "-yes"]
+    restart: "no"
+    healthcheck: { disable: true }
+    networks: [backend]
+    environment:
+      PENTMAX_DATABASE_HOST: mysql
+      PENTMAX_DATABASE_MIGRATE_PASSWORD_FILE: /run/secrets/db_migrate_password
+      PENTMAX_AUDIT_KEYS_FILE: /run/secrets/audit_keys
+      PENTMAX_STORAGE_KEYS_FILE: /run/secrets/storage_keys
+      PENTMAX_MFA_KEYS_FILE: /run/secrets/mfa_keys
+      PENTMAX_VAULT_KEYS_FILE: /run/secrets/vault_keys
+      PENTMAX_STORAGE_BACKEND: volume
+      PENTMAX_STORAGE_PATH: /var/lib/pentmax/files
+    secrets: [db_migrate_password, audit_keys, storage_keys, mfa_keys, vault_keys]
+    volumes:
+      - pentmax-files:/var/lib/pentmax/files
+      - pentmax-templates:/var/lib/pentmax/templates
+      - ${PENTMAX_RESTORE_DIR:-./restore}:/restore:ro
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512m, pids: 64 }
+
+  # Single-purpose TCP relay for outbound mail, from the pentmax
+  # image. It connects only to PENTMAX_MAIL_SMTP_HOST:PENTMAX_MAIL_SMTP_PORT
+  # and idles when no SMTP host is set. It holds no secret and never sees
+  # plain text: pentmax runs STARTTLS or implicit TLS through it.
+  smtp-forward:
+    <<: *pentmax
+    profiles: [prod]
+    command: ["smtp-forward", "-listen", ":2525"]
+    restart: unless-stopped
+    # The image's health check probes pentmax's HTTP server, which the
+    # forwarder does not run, and a probe of port 2525 would open a
+    # connection to the SMTP server. The forwarder answers GET /readyz on
+    # 127.0.0.1:2526 (loopback only, not on its networks) once it relays.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/pentmax", "healthcheck", "-url", "http://127.0.0.1:2526/readyz"]
+      interval: 15s
+      timeout: 6s
+      start_period: 10s
+      retries: 3
+    networks: [mail, mail-egress]
+    environment:
+      PENTMAX_MAIL_SMTP_HOST: ${PENTMAX_MAIL_SMTP_HOST:-}
+      PENTMAX_MAIL_SMTP_PORT: ${PENTMAX_MAIL_SMTP_PORT:-587}
+      PENTMAX_LOG_LEVEL: ${PENTMAX_LOG_LEVEL:-info}
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64m, pids: 32 }
+
+  renderer:
+    <<: *hardened
+    profiles: [prod]
+    image: ${PENTMAX_RENDERER_IMAGE:-pentmax-renderer:local}
+    build:
+      context: ..
+      dockerfile: deploy/renderer/Dockerfile
+      args:
+        VERSION: ${PENTMAX_VERSION:-dev}
+        REVISION: ${PENTMAX_REVISION:-}
+    user: "65532:65532"
+    restart: unless-stopped
+    # Only the internal render network: no database, no internet. pentmax
+    # is the only other member.
+    networks: [render]
+    environment:
+      RENDERER_TOKEN_FILE: /run/secrets/renderer_token
+      # Typst and Pandoc are killed after this; pentmax's renderer.timeout
+      # must exceed it (a version with a DOCX renders twice).
+      RENDERER_TIMEOUT: 2m
+      # Pandoc's heap (GHC -M) for a DOCX, below the container
+      # limit: a document that needs more fails with "killed".
+      RENDERER_PANDOC_MAX_HEAP: 512m
+      RENDERER_LOG_LEVEL: ${PENTMAX_LOG_LEVEL:-info}
+    secrets: [renderer_token]
+    tmpfs:
+      # Per-request bundle and output; a request that does not fit fails.
+      - /var/lib/renderer/work:size=768m,uid=65532,gid=65532,mode=0700
+      - /tmp:size=16m,mode=1777
+    deploy:
+      resources:
+        # Typst is the process the memory limit kills (code "killed"); Pandoc
+        # stops at its heap limit first. The renderer renders one document
+        # at a time.
+        limits: { cpus: "1.0", memory: 1g, pids: 64 }
+
+  caddy:
+    <<: *hardened
+    profiles: [prod]
+    image: ${PENTMAX_CADDY_IMAGE:-pentmax-caddy:local}
+    build:
+      context: ..
+      dockerfile: deploy/caddy/Dockerfile
+      args:
+        VERSION: ${PENTMAX_VERSION:-dev}
+        REVISION: ${PENTMAX_REVISION:-}
+    user: "65532:65532"
+    restart: unless-stopped
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    environment:
+      PENTMAX_SITE_ADDRESS: ${PENTMAX_SITE_ADDRESS:-localhost}
+      PENTMAX_INTERNAL_ALLOW: ${PENTMAX_INTERNAL_ALLOW:-0.0.0.0/0 ::/0}
+    ports:
+      - "${PENTMAX_HTTP_PORT:-80}:80"
+      - "${PENTMAX_HTTPS_PORT:-443}:443"
+      - "${PENTMAX_HTTPS_PORT:-443}:443/udp"
+    networks: [edge, frontend]
+    volumes:
+      - caddy-data:/data
+    tmpfs:
+      - /config:size=1m,uid=65532,gid=65532,mode=0700
+      - /tmp:size=16m,mode=1777
+    depends_on:
+      pentmax: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m, pids: 256 }
+
+  mysql-dev:
+    <<: *mysql
+    profiles: [dev]
+    restart: "no"
+    networks: [dev]
+    ports:
+      - "127.0.0.1:${DEV_DB_PORT:-3306}:3306"
+    volumes:
+      - mysql-dev-data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+
+networks:
+  edge: {}
+  frontend:
+    internal: true
+    # Fixed so that pentmax can trust caddy's X-Forwarded-For (client IPs
+    # for login throttling and audit). Override PENTMAX_FRONTEND_SUBNET if
+    # it collides with a host network.
+    ipam:
+      config:
+        - subnet: ${PENTMAX_FRONTEND_SUBNET:-172.31.250.0/28}
+  backend:
+    internal: true
+  render:
+    internal: true
+  mail:
+    internal: true
+  mail-egress: {}
+  dev: {}
+
+volumes:
+  mysql-data: {}
+  caddy-data: {}
+  pentmax-files: {}
+  pentmax-templates: {}
+  mysql-dev-data:
+    # Same volume the earlier `docker run` dev database used: existing
+    # development data survives the switch to Compose.
+    name: pentmax-dev-mysql-data
+
+# File-based secrets are bind mounts: Compose ignores uid/gid/mode for them,
+# so the files must be readable by the container users (uid 999 mysql,
+# 65532 pentmax). `task prod:secrets` creates them 0644 inside a 0700
+# directory: only the owner can reach them on the host.
+secrets:
+  db_root_password:
+    file: ${PENTMAX_SECRETS_DIR:-./secrets}/db_root_password
+  db_app_password:
+    file: ${PENTMAX_SECRETS_DIR:-./secrets}/db_app_password
+  db_migrate_password:
+    file: ${PENTMAX_SECRETS_DIR:-./secrets}/db_migrate_password
+  audit_keys:
+    file: ${PENTMAX_SECRETS_DIR:-./secrets}/audit_keys
+  storage_keys:
+    file: ${PENTMAX_SECRETS_DIR:-./secrets}/storage_keys
+  mfa_keys:
+    file: ${PENTMAX_SECRETS_DIR:-./secrets}/mfa_keys
+  vault_keys:
+    file: ${PENTMAX_SECRETS_DIR:-./secrets}/vault_keys
+  renderer_token:
+    file: ${PENTMAX_SECRETS_DIR:-./secrets}/renderer_token
+  # The SMTP password. `task prod:secrets` creates an empty
+  # placeholder; pentmax reads it only when PENTMAX_MAIL_PASSWORD_FILE says so.
+  smtp_password:
+    file: ${PENTMAX_SECRETS_DIR:-./secrets}/smtp_password

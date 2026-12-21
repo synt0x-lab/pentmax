@@ -1,0 +1,14 @@
+# Pentmax Dockerfile rules for Opengrep. Tests:
+# docker-security.dockerfile. Running as non-root is verified at runtime by
+# scripts/composecheck, which is more precise than a static check of
+# multi-stage files.
+rules:
+  - id: pentmax.docker.base-image-not-pinned
+    languages: [dockerfile]
+    severity: ERROR
+    message: >-
+      Base images are pinned by digest (image:tag@sha256:...) so that a
+      re-tagged or compromised tag cannot change what we build.
+    # FROM <image> [AS name]; build stages referenced by name are not
+    # images, but our Dockerfiles never use FROM <stage>.
+    pattern-regex: (?im)^FROM\s+(?:--platform=\S+\s+)?(?!scratch\b)(?![^\s]*@sha256:[0-9a-f]{64})\S+

@@ -1,0 +1,68 @@
+<?xml version="1.0"?>
+<!DOCTYPE issues [
+<!ELEMENT issues (issue*)>
+<!ATTLIST issues burpVersion CDATA "">
+<!ATTLIST issues exportTime CDATA "">
+<!ELEMENT issue (serialNumber, type, name, host, path, location, severity, confidence, issueBackground?, remediationBackground?, references?, vulnerabilityClassifications?, issueDetail?, issueDetailItems?, remediationDetail?, requestresponse*, collaboratorEvent*, infiniteCollaboratorEvent*, staticAnalysis*, dynamicAnalysis*, prototypePollution*)>
+<!ELEMENT serialNumber (#PCDATA)>
+<!ELEMENT type (#PCDATA)>
+<!ELEMENT name (#PCDATA)>
+<!ELEMENT host (#PCDATA)>
+<!ATTLIST host ip CDATA "">
+]>
+<!-- Synthetic sample written for pentmax tests; not output of a real scan. -->
+<issues burpVersion="2026.10" exportTime="Fri Nov 27 10:00:00 CET 2026">
+  <issue>
+    <serialNumber>1001</serialNumber>
+    <type>2097920</type>
+    <name>Cross-site scripting (reflected)</name>
+    <host ip="192.0.2.10">https://app.example.test</host>
+    <path><![CDATA[/search]]></path>
+    <location><![CDATA[/search [q parameter]]]></location>
+    <severity>High</severity>
+    <confidence>Firm</confidence>
+    <issueBackground><![CDATA[<p>Reflected cross-site scripting arises when an application receives data in an HTTP request and includes that data within the immediate response in an <b>unsafe</b> way.</p><ul><li>Steal session tokens</li><li>Perform actions as the user</li></ul>]]></issueBackground>
+    <remediationBackground><![CDATA[<p>Validate input and <code>encode</code> output.</p>]]></remediationBackground>
+    <references><![CDATA[<ul><li><a href="https://portswigger.net/web-security/cross-site-scripting">Cross-site scripting</a></li><li><a href="javascript:alert(1)">Bad link</a></li></ul>]]></references>
+    <vulnerabilityClassifications><![CDATA[<ul><li><a href="https://cwe.mitre.org/data/definitions/79.html">CWE-79: Improper Neutralization of Input</a></li></ul>]]></vulnerabilityClassifications>
+    <issueDetail><![CDATA[The value of the <b>q</b> request parameter is copied into the HTML document. The payload <b>&lt;script&gt;alert(1)&lt;/script&gt;</b> was submitted.<br>It was returned unmodified.]]></issueDetail>
+    <requestresponse>
+      <request method="GET" base64="true"><![CDATA[R0VUIC9zZWFyY2g/cT14IEhUVFAvMS4xDQpDb29raWU6IHNlc3Npb249c2VjcmV0DQoNCg==]]></request>
+      <response base64="true"><![CDATA[SFRUUC8xLjEgMjAwIE9LDQoNCg==]]></response>
+      <responseRedirected>false</responseRedirected>
+    </requestresponse>
+  </issue>
+  <issue>
+    <serialNumber>1002</serialNumber>
+    <type>2097920</type>
+    <name>Cross-site scripting (reflected)</name>
+    <host ip="192.0.2.10">https://app.example.test</host>
+    <path><![CDATA[/profile]]></path>
+    <location><![CDATA[/profile [name parameter]]]></location>
+    <severity>High</severity>
+    <confidence>Certain</confidence>
+    <issueDetail><![CDATA[The value of the <b>name</b> parameter is reflected.]]></issueDetail>
+  </issue>
+  <issue>
+    <serialNumber>1003</serialNumber>
+    <type>134217728</type>
+    <name>Custom extension finding</name>
+    <host ip="192.0.2.11">http://legacy.example.test:8080</host>
+    <path><![CDATA[/]]></path>
+    <location><![CDATA[/]]></location>
+    <severity>Low</severity>
+    <confidence>Tentative</confidence>
+    <issueDetail><![CDATA[Found by an extension.]]></issueDetail>
+  </issue>
+  <issue>
+    <serialNumber>1004</serialNumber>
+    <type>5245344</type>
+    <name>Strict transport security not enforced</name>
+    <host ip="192.0.2.10">https://app.example.test</host>
+    <path><![CDATA[/]]></path>
+    <location><![CDATA[/]]></location>
+    <severity>Information</severity>
+    <confidence>Certain</confidence>
+    <issueBackground><![CDATA[<p>The application fails to prevent users from connecting to it over unencrypted connections.</p>]]></issueBackground>
+  </issue>
+</issues>

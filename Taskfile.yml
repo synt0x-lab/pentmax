@@ -1,0 +1,735 @@
+# Task runner (https://taskfile.dev). Commands run in Task's built-in POSIX
+# shell interpreter, so they behave the same on Windows, macOS and Linux.
+# Run `task` to list all tasks.
+version: "3"
+
+vars:
+  # Pinned tool versions that are not managed by go.mod/pnpm.
+  GOLANGCI_LINT_VERSION: 2.15.0
+  GO_MIN_MINOR: 27
+  NODE_MIN_MAJOR: 26
+  TOOLS: go tool -modfile=tools/go.mod
+  VERSION: '{{.VERSION | default "dev"}}'
+  BIN: bin/pentmax{{exeExt}}
+  DEV_SECRETS_DIR: .secrets
+  PROD_SECRETS_DIR: deploy/secrets
+  # Host port of the local MySQL; override if 3306 is taken: task dev:db DEV_DB_PORT=33306
+  DEV_DB_PORT: '{{.DEV_DB_PORT | default "3306"}}'
+  COMPOSE: docker compose -f deploy/compose.yaml
+  IMAGE: '{{.IMAGE | default "pentmax:local"}}'
+  CADDY_IMAGE: '{{.CADDY_IMAGE | default "pentmax-caddy:local"}}'
+  RENDERER_IMAGE: '{{.RENDERER_IMAGE | default "pentmax-renderer:local"}}'
+  REVISION: '{{.REVISION | default ""}}'
+  # Scanner images pinned by digest. Trivy is used as an image,
+  # never through its GitHub Actions (compromised in March 2026).
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  OSV_IMAGE: ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
+  SCAN_DIR: bin/scan
+  # Typst in the renderer image: the source release whose Cargo.lock describes
+  # the prebuilt binary (task licenses:typst, task vuln:typst). Keep in sync
+  # with deploy/renderer/Dockerfile (TestTypstVersionsMatch).
+  TYPST_VERSION: 0.15.1
+  TYPST_SOURCE_SHA256: c07909e01a2a6941e52c9b616e48c209c755eed416d62bcf5583c37a4aca01a3
+  # Release: cosign is built from source at a pinned version,
+  # verified by the Go checksum database (like Task and golangci-lint).
+  COSIGN: go run github.com/sigstore/cosign/v3/cmd/cosign@v3.1.6
+  COSIGN_FLAGS: '{{.COSIGN_FLAGS | default ""}}'
+  RELEASE_DIR: bin/release
+  ASSETS_DIR: bin/release/assets
+
+tasks:
+  default:
+    desc: List available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  setup:
+    desc: Verify toolchain and install all dependencies (run once after clone)
+    cmds:
+      - task: tools:check
+      - go mod download
+      - task: tools:download
+      - pnpm install --frozen-lockfile
+
+  tools:download:
+    internal: true
+    dir: tools
+    cmds:
+      - go mod download
+
+  tools:check:
+    desc: Verify that required tools are installed in the expected versions
+    silent: true
+    preconditions:
+      - sh: go version
+        msg: "Go is not installed. See README.md."
+      - sh: 'v=$(go env GOVERSION); v=${v#go1.}; v=${v%%.*}; [ "$v" -ge {{.GO_MIN_MINOR}} ]'
+        msg: "Go 1.{{.GO_MIN_MINOR}} or newer is required."
+      - sh: '[ "$(golangci-lint version --short 2>/dev/null)" = "{{.GOLANGCI_LINT_VERSION}}" ]'
+        msg: "golangci-lint {{.GOLANGCI_LINT_VERSION}} is required. See README.md."
+      - sh: 'v=$(node --version); v=${v#v}; v=${v%%.*}; [ "$v" -ge {{.NODE_MIN_MAJOR}} ]'
+        msg: "Node.js {{.NODE_MIN_MAJOR}} or newer is required."
+      - sh: pnpm --version
+        msg: "pnpm is not installed. See README.md."
+      - sh: command -v "$(go env CC)"
+        msg: "A C compiler (go env CC) is required for 'go test -race'. See README.md."
+    cmds:
+      - echo "toolchain OK"
+
+  fmt:
+    desc: Format Go code and auto-fix ESLint findings
+    cmds:
+      - golangci-lint fmt ./...
+      - pnpm --filter @pentmax/web exec eslint --fix .
+
+  lint:
+    desc: Run all linters, type checks, SAST, workflow checks and the secret scan
+    deps: [lint:go, lint:web, lint:secrets, lint:sast, lint:ci]
+
+  lint:sast:
+    desc: Static analysis with the project's Opengrep rules (.opengrep/rules)
+    cmds:
+      - task: lint:sast:test
+      - >-
+        "$(go run ./scripts/toolfetch opengrep)" scan --config .opengrep/rules --error --quiet
+        --exclude .opengrep --exclude node_modules --exclude dist --exclude bin --exclude .tools
+        --exclude forblog --exclude '*.gen.ts' .
+
+  sarif:
+    desc: SARIF reports of Opengrep and zizmor in bin/sarif for GitHub code scanning; findings do not fail it, task lint does
+    cmds:
+      - mkdir -p bin/sarif
+      - >-
+        "$(go run ./scripts/toolfetch opengrep)" scan --config .opengrep/rules --quiet
+        --sarif-output=bin/sarif/opengrep.sarif
+        --exclude .opengrep --exclude node_modules --exclude dist --exclude bin --exclude .tools
+        --exclude forblog --exclude '*.gen.ts' . > /dev/null
+      # zizmor exits non-zero when it finds something; the report is what counts.
+      - >-
+        "$(go run ./scripts/toolfetch zizmor)" --no-progress --format sarif .github/ > bin/sarif/zizmor.sarif
+        || test -s bin/sarif/zizmor.sarif
+
+  lint:sast:test:
+    desc: Run the test cases of the Opengrep rules
+    cmds:
+      - '"$(go run ./scripts/toolfetch opengrep)" test .opengrep/rules'
+
+  lint:ci:
+    desc: Lint GitHub Actions workflows (actionlint, zizmor security audit)
+    cmds:
+      - "{{.TOOLS}} actionlint"
+      - '"$(go run ./scripts/toolfetch zizmor)" --no-progress .github/'
+
+  lint:go:
+    desc: golangci-lint (incl. integration tests), formatting, go.mod tidiness, sqlc drift
+    cmds:
+      - golangci-lint run ./...
+      - golangci-lint fmt --diff ./...
+      - go mod tidy -diff
+      - task: lint:go:tools-tidy
+      - task: lint:go:caddy
+      - task: lint:sql
+      - task: lint:go-api
+
+  lint:go:caddy:
+    internal: true
+    dir: deploy/caddy
+    cmds:
+      - golangci-lint run ./...
+      - go mod tidy -diff
+
+  lint:sql:
+    desc: Fail if the sqlc-generated code in internal/db/store is out of date
+    env:
+      CGO_ENABLED: "0" # sqlc uses its WebAssembly parser; no C toolchain needed
+    cmds:
+      - "{{.TOOLS}} sqlc diff -f internal/db/sqlc.yaml"
+
+  gen:
+    desc: Run all code generators
+    cmds:
+      - task: gen:sql
+      - task: gen:go-api
+      - task: gen:api
+
+  gen:api:
+    desc: Generate the TypeScript API types from api/*.openapi.yaml (openapi-typescript)
+    cmds:
+      - pnpm --filter @pentmax/web run gen:api
+
+  gen:go-api:
+    desc: Generate the Go API models and routing from api/*.openapi.yaml (oapi-codegen)
+    cmds:
+      - for: [internal, portal]
+        # The output path is passed here, not in the config, so that
+        # lint:go-api can generate the same code into bin/apicheck.
+        cmd: "{{.TOOLS}} oapi-codegen -config api/{{.ITEM}}.oapi-codegen.yaml -o internal/api/{{.ITEM}}api/{{.ITEM}}api.gen.go api/{{.ITEM}}.openapi.yaml"
+      # The client of pentmax-cli: the token operations only.
+      - "{{.TOOLS}} oapi-codegen -config api/internalclient.oapi-codegen.yaml -o internal/api/internalclient/internalclient.gen.go api/internal.openapi.yaml"
+
+  lint:go-api:
+    desc: Fail if the oapi-codegen output in internal/api is out of date
+    cmds:
+      # The leading underscore keeps the Go tool (and golangci-lint) from
+      # treating the scratch copies as packages of the module.
+      - mkdir -p bin/_apicheck
+      - for: [internal, portal]
+        cmd: >-
+          {{.TOOLS}} oapi-codegen -config api/{{.ITEM}}.oapi-codegen.yaml -o bin/_apicheck/{{.ITEM}}api.gen.go api/{{.ITEM}}.openapi.yaml
+          && go run ./scripts/samefile bin/_apicheck/{{.ITEM}}api.gen.go internal/api/{{.ITEM}}api/{{.ITEM}}api.gen.go
+      - >-
+        {{.TOOLS}} oapi-codegen -config api/internalclient.oapi-codegen.yaml -o bin/_apicheck/internalclient.gen.go api/internal.openapi.yaml
+        && go run ./scripts/samefile bin/_apicheck/internalclient.gen.go internal/api/internalclient/internalclient.gen.go
+
+  gen:sql:
+    desc: Generate type-safe Go from internal/db/queries with sqlc
+    env:
+      CGO_ENABLED: "0"
+    cmds:
+      - "{{.TOOLS}} sqlc generate -f internal/db/sqlc.yaml"
+
+  lint:go:tools-tidy:
+    internal: true
+    dir: tools
+    cmds:
+      - go mod tidy -diff
+
+  lint:web:
+    desc: ESLint, TypeScript (strict) type check, generated API types drift
+    cmds:
+      - pnpm run lint
+      - pnpm run typecheck
+      - task: lint:api
+
+  lint:api:
+    desc: Fail if the generated TypeScript API types are out of date
+    cmds:
+      - pnpm --filter @pentmax/web run check:api
+
+  lint:secrets:
+    desc: Scan the working tree for secrets with gitleaks
+    cmds:
+      - "{{.TOOLS}} gitleaks dir --config .gitleaks.toml --redact --no-banner ."
+
+  vuln:
+    desc: Known-vulnerability scans of all dependencies (govulncheck, osv-scanner, pnpm audit, Typst's crates)
+    deps: [vuln:go, vuln:deps, vuln:web, vuln:typst]
+
+  vuln:go:
+    desc: Reachable vulnerabilities in Go code and the standard library (govulncheck; pentmax and the Caddy build; exceptions in osv-scanner.toml)
+    cmds:
+      # scripts/vulncheck applies the reviewed exceptions of osv-scanner.toml
+      # to govulncheck's result: one exception list for both.
+      - go run ./scripts/vulncheck -config osv-scanner.toml -- {{.TOOLS}} govulncheck -format json ./...
+      - >-
+        go run ./scripts/vulncheck -dir deploy/caddy -config osv-scanner.toml --
+        go tool -modfile=../../tools/go.mod govulncheck -format json ./...
+
+  vuln:typst:
+    desc: Known vulnerabilities in the Rust crates of the Typst release in the renderer image (osv-scanner on its Cargo.lock; Docker, network, curl and sha256sum)
+    vars:
+      DIR: bin/typst-{{.TYPST_VERSION}}
+    cmds:
+      # The renderer ships Typst's prebuilt binary; its source release carries
+      # the Cargo.lock it was built from (replaces cargo audit).
+      - mkdir -p {{.DIR}}
+      - >-
+        curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o {{.DIR}}/source.tar.gz
+        https://github.com/typst/typst/archive/refs/tags/v{{.TYPST_VERSION}}.tar.gz
+      - echo "{{.TYPST_SOURCE_SHA256}}  {{.DIR}}/source.tar.gz" | sha256sum -c -
+      - tar -xzf {{.DIR}}/source.tar.gz -C {{.DIR}} --strip-components=1 typst-{{.TYPST_VERSION}}/Cargo.lock
+      - >-
+        docker run --rm -v "{{.ROOT_DIR}}:/src:ro" {{.OSV_IMAGE}}
+        scan source --no-call-analysis=all --config /src/osv-scanner.toml
+        -L /src/{{.DIR}}/Cargo.lock
+
+  vuln:deps:
+    desc: Known vulnerabilities in all lockfiles, including dev tools (osv-scanner; exceptions in osv-scanner.toml; requires Docker)
+    cmds:
+      - >-
+        docker run --rm -v "{{.ROOT_DIR}}:/src:ro" {{.OSV_IMAGE}}
+        scan source --no-call-analysis=all --config /src/osv-scanner.toml
+        -L /src/go.mod -L /src/tools/go.mod -L /src/deploy/caddy/go.mod -L /src/pnpm-lock.yaml
+
+  vuln:web:
+    desc: Known vulnerabilities in frontend runtime dependencies bundled into the SPA (pnpm audit)
+    cmds:
+      - pnpm audit --prod
+
+  secrets:history:
+    desc: Scan the full git history for secrets (gitleaks; CI)
+    cmds:
+      - "{{.TOOLS}} gitleaks git --config .gitleaks.toml --redact --no-banner ."
+
+  test:
+    desc: Run all tests
+    deps: [test:go, test:web]
+
+  test:go:
+    desc: Go unit tests with the race detector (no Docker needed)
+    env:
+      CGO_ENABLED: "1" # required by -race
+    cmds:
+      - task: tools:typst
+      - task: tools:pandoc
+      - go test -race -shuffle=on -count=1 ./...
+
+  test:integration:
+    desc: Unit and integration tests against a real MySQL 8.4 container (requires Docker)
+    preconditions:
+      - sh: docker info
+        msg: "Docker is not running; integration tests need a Docker daemon."
+    env:
+      CGO_ENABLED: "1"
+    cmds:
+      - task: tools:typst
+      - task: tools:pandoc
+      # Four packages at a time: each starts a MySQL container with its data
+      # in memory; more peaked at all but 0.5 GiB of 15 GiB free.
+      - go test -race -shuffle=on -count=1 -p 4 -tags integration ./...
+
+  test:docx:
+    desc: The delivered DOCX (default, declared sections, retest) load and convert in LibreOffice (needs soffice). DOCX_OUT=/absolute/dir keeps the files for a manual Word check
+    env:
+      PENTMAX_REQUIRE_PANDOC: "1"
+      PENTMAX_REQUIRE_LIBREOFFICE: "1"
+      PENTMAX_DOCX_OUT: '{{.DOCX_OUT | default ""}}'
+    cmds:
+      - task: tools:pandoc
+      - go test -count=1 -run '^TestDOCXOpensInLibreOffice$' -v ./internal/report/
+
+  security:zap:
+    desc: OWASP ZAP baseline and authenticated API scans against the end-to-end server (10-15 minutes, reports in bin/zap)
+    preconditions:
+      - sh: docker info
+        msg: "Docker is not running; the scan needs a Docker daemon."
+    cmds:
+      - task: build
+      - go run -tags integration ./scripts/zapscan -bin {{.BIN}}
+
+  backup:drill:
+    desc: Restore drill - back up sample data, restore it into an empty schema and stores, log the timings
+    preconditions:
+      - sh: docker info
+        msg: "Docker is not running; the drill needs a Docker daemon."
+    cmds:
+      - go test -count=1 -v -tags integration -run 'TestBackupAndRestore|TestRestoreRefusesBeforeWriting|TestMissingBlobsAreListed' ./internal/backup/
+
+  tools:typst:
+    desc: Fetch the pinned Typst binary into .tools/ for the renderer tests (cached, verified by SHA-256)
+    cmds:
+      - go run ./scripts/toolfetch typst
+
+  tools:pandoc:
+    desc: Fetch the pinned Pandoc binary into .tools/ for the DOCX renderer tests (cached, verified by SHA-256)
+    cmds:
+      - go run ./scripts/toolfetch pandoc
+
+  test:web:
+    desc: Frontend unit tests (Vitest)
+    cmds:
+      - pnpm run test
+
+  test:e2e:
+    desc: Playwright end-to-end tests against the built binary, real MySQL and strict CSP (requires Docker, task e2e:install)
+    preconditions:
+      - sh: docker info
+        msg: "Docker is not running; the end-to-end tests start MySQL in a container."
+    cmds:
+      - task: build
+      - task: tools:typst # the e2e server renders reports with it
+      - task: tools:pandoc # and DOCX with it
+      - cmd: go test -count=1 ./web/...
+        env:
+          PENTMAX_REQUIRE_SPA: "1"
+      - pnpm --filter @pentmax/web run e2e
+
+  cvss:reference:
+    desc: Regenerate the CVSS 4.0 tables and the reference vectors from the pinned FIRST calculators (network)
+    cmds:
+      - node scripts/cvssref/generate.mjs tables internal/cvss/first40_tables.go
+      - golangci-lint fmt ./internal/cvss/...
+      - node scripts/cvssref/generate.mjs reference internal/cvss/testdata/reference.txt
+      - go test -count=1 ./internal/cvss/
+
+  cvss:exhaustive:
+    desc: Compare every CVSS 4.0 base vector and 20,000 random vectors with the FIRST calculator (network)
+    vars:
+      # Absolute: go test runs in the package directory.
+      ALL40: "{{.ROOT_DIR}}/bin/cvss-all40.txt"
+    env:
+      PENTMAX_CVSS_ALL40: "{{.ALL40}}"
+    cmds:
+      - mkdir -p bin
+      - node scripts/cvssref/generate.mjs all40 "{{.ALL40}}"
+      - go test -count=1 -run TestExhaustive40 -v ./internal/cvss/
+
+  e2e:install:
+    desc: Download the Chromium build used by Playwright (once per Playwright version)
+    cmds:
+      - pnpm --filter @pentmax/web exec playwright install chromium
+
+  web:build:
+    desc: Build the frontend into web/dist (embedded by the next go build)
+    cmds:
+      - pnpm --filter @pentmax/web run build
+
+  licenses:
+    desc: Write the third-party notices of every artifact into bin/licenses; fails on a license outside the allow-list
+    cmds:
+      - task: web:build
+      - go run ./scripts/licenses -title pentmax -npm web/build/bundled-packages.json -components deploy/licenses/pentmax.json -o bin/licenses/THIRD_PARTY_LICENSES.pentmax ./cmd/pentmax
+      - go run ./scripts/licenses -title pentmax-renderer -crates deploy/licenses/typst-crates.json -components deploy/licenses/renderer.json -o bin/licenses/THIRD_PARTY_LICENSES.pentmax-renderer ./cmd/pentmax-renderer
+      - go run ./scripts/licenses -title pentmax-caddy -C deploy/caddy -o bin/licenses/THIRD_PARTY_LICENSES.pentmax-caddy .
+      # pentmax-cli is published for more platforms than the images.
+      - go run ./scripts/licenses -title pentmax-cli -targets linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64 -o bin/licenses/THIRD_PARTY_LICENSES.pentmax-cli ./cmd/pentmax-cli
+
+  licenses:typst:
+    desc: Regenerate deploy/licenses/typst-crates.json after a Typst update (Rust container, needs Docker and the network)
+    cmds:
+      - >-
+        go run ./scripts/cratesinventory -program Typst -version {{.TYPST_VERSION}}
+        -source-url https://github.com/typst/typst/archive/refs/tags/v{{.TYPST_VERSION}}.tar.gz
+        -source-sha256 {{.TYPST_SOURCE_SHA256}}
+        -package typst-cli -manifest-path crates/typst-cli/Cargo.toml
+        -features self-update,vendor-openssl
+        -o deploy/licenses/typst-crates.json
+
+
+  dev:web:
+    desc: Vite dev server with hot reload on 127.0.0.1:5173, proxying the API to task run (not CSP-hardened)
+    cmds:
+      - pnpm --filter @pentmax/web run dev
+
+  build:
+    desc: Build the frontend and the pentmax binary into bin/ (override version with VERSION=v1.2.3)
+    env:
+      CGO_ENABLED: "0"
+    cmds:
+      - task: web:build
+      - go build -trimpath -ldflags "-s -w -X github.com/synt0x-lab/pentmax/internal/buildinfo.version={{.VERSION}}" -o {{.BIN}} ./cmd/pentmax
+
+  build:cli:
+    desc: Build the command-line client into bin/ (GOOS/GOARCH select another platform)
+    env:
+      CGO_ENABLED: "0"
+    cmds:
+      - go build -trimpath -ldflags "-s -w -X github.com/synt0x-lab/pentmax/internal/buildinfo.version={{.VERSION}}" -o bin/pentmax-cli{{exeExt}} ./cmd/pentmax-cli
+  image:build:
+    desc: Build the application, renderer and Caddy images (IMAGE=pentmax:local, RENDERER_IMAGE, CADDY_IMAGE, VERSION, REVISION)
+    cmds:
+      - docker build -t {{.IMAGE}} --build-arg VERSION={{.VERSION}} --build-arg REVISION={{.REVISION}} .
+      - docker build -t {{.RENDERER_IMAGE}} -f deploy/renderer/Dockerfile --build-arg VERSION={{.VERSION}} --build-arg REVISION={{.REVISION}} .
+      - docker build -t {{.CADDY_IMAGE}} -f deploy/caddy/Dockerfile --build-arg VERSION={{.VERSION}} --build-arg REVISION={{.REVISION}} .
+
+  image:notices:
+    desc: Check that the three images carry the license, the notice and the third-party notices
+    cmds:
+      - mkdir -p bin/notices
+      - for: [pentmax, renderer, caddy]
+        task: image:notices:one
+        vars:
+          NAME: "{{.ITEM}}"
+          DOC: '{{if eq .ITEM "pentmax"}}pentmax{{else if eq .ITEM "renderer"}}pentmax-renderer{{else}}pentmax-caddy{{end}}'
+          REF: '{{if eq .ITEM "pentmax"}}{{.IMAGE}}{{else if eq .ITEM "renderer"}}{{.RENDERER_IMAGE}}{{else}}{{.CADDY_IMAGE}}{{end}}'
+
+  image:notices:one:
+    internal: true
+    vars:
+      DIR: bin/notices/{{.NAME}}
+    cmds:
+      - rm -rf {{.DIR}}
+      # distroless has no shell: copy the documentation out of a created container.
+      - >-
+        id=$(docker create {{.REF}}) &&
+        docker cp "$id:/usr/share/doc/{{.DOC}}" {{.DIR}};
+        rc=$?; docker rm "$id" >/dev/null; exit $rc
+      - grep -q "GNU AFFERO GENERAL PUBLIC LICENSE" {{.DIR}}/LICENSE
+      - grep -q "synt0x-lab" {{.DIR}}/NOTICE
+      - grep -q "^Third-party software in " {{.DIR}}/THIRD_PARTY_LICENSES
+      - grep -q "^  Go standard library and runtime " {{.DIR}}/THIRD_PARTY_LICENSES
+      - '{{if eq .NAME "pentmax"}}grep -q "(npm package): MIT" {{.DIR}}/THIRD_PARTY_LICENSES && grep -q "(content): CC-BY-SA-4.0" {{.DIR}}/THIRD_PARTY_LICENSES && test -f {{.DIR}}/checklists/NOTICE.md{{else}}true{{end}}'
+      - '{{if eq .NAME "renderer"}}grep -q "^  typst-cli .* (Rust crate): Apache-2.0" {{.DIR}}/THIRD_PARTY_LICENSES && grep -q "^  Pandoc 3.14 (program): GPL-2.0-or-later" {{.DIR}}/THIRD_PARTY_LICENSES && test -f {{.DIR}}/pandoc/SOURCE-OFFER.md{{else}}true{{end}}'
+      - '{{if eq .NAME "caddy"}}grep -q "^  github.com/caddyserver/caddy/v2 .* (Go module): Apache-2.0" {{.DIR}}/THIRD_PARTY_LICENSES{{else}}true{{end}}'
+      - "echo \"{{.REF}} carries its license and notices\""
+
+  image:scan:
+    desc: Trivy scan of the images (vulnerabilities, secrets) and Dockerfiles (misconfiguration); CycloneDX SBOMs in bin/scan
+    cmds:
+      - mkdir -p {{.SCAN_DIR}}
+      - for: [pentmax, renderer, caddy]
+        task: image:scan:one
+        vars:
+          NAME: "{{.ITEM}}"
+          REF: '{{if eq .ITEM "pentmax"}}{{.IMAGE}}{{else if eq .ITEM "renderer"}}{{.RENDERER_IMAGE}}{{else}}{{.CADDY_IMAGE}}{{end}}'
+      - >-
+        docker run --rm -v "{{.ROOT_DIR}}/Dockerfile:/cfg/Dockerfile:ro" -v "{{.ROOT_DIR}}/deploy/caddy/Dockerfile:/cfg/caddy/Dockerfile:ro"
+        -v "{{.ROOT_DIR}}/deploy/renderer/Dockerfile:/cfg/renderer/Dockerfile:ro"
+        -v pentmax-trivy-cache:/root/.cache/trivy {{.TRIVY_IMAGE}}
+        config --severity MEDIUM,HIGH,CRITICAL --exit-code 1 --skip-version-check /cfg
+
+  image:scan:one:
+    internal: true
+    vars:
+      TRIVY: >-
+        docker run --rm -v "{{.ROOT_DIR}}/{{.SCAN_DIR}}:/scan" -v pentmax-trivy-cache:/root/.cache/trivy
+        {{.TRIVY_IMAGE}} image --input /scan/{{.NAME}}.tar --no-progress --skip-version-check
+    cmds:
+      - docker save -o {{.SCAN_DIR}}/{{.NAME}}.tar {{.REF}}
+      - defer: rm -f {{.SCAN_DIR}}/{{.NAME}}.tar
+      - "{{.TRIVY}} --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1"
+      - "{{.TRIVY}} --format cyclonedx --output /scan/{{.NAME}}.cdx.json"
+      # For GitHub code scanning: every severity, unfixed too.
+      - "{{.TRIVY}} --scanners vuln,secret --format sarif --output /scan/{{.NAME}}.sarif"
+  # -------------------------------------------------------------------------
+  # Release. The release workflow (.github/workflows/release.yml)
+  # runs these tasks for a tag; the maintainer can run them by hand against
+  # a test registry with a cosign key. They use
+  # sha256sum and curl, so they run on Linux only.
+
+  release:notes:
+    desc: Check a release tag and write its notes from CHANGELOG.md to bin/release/notes.md (VERSION=vX.Y.Z[-rc.N])
+    requires: { vars: [VERSION] }
+    cmds:
+      - mkdir -p {{.RELEASE_DIR}}
+      - go run ./scripts/releasenotes -tag {{.VERSION}} -o {{.RELEASE_DIR}}/notes.md
+
+  release:images:
+    desc: Build, check and push the three release images (VERSION, REVISION, REGISTRY); writes bin/release/images.txt (name ref@digest)
+    requires: { vars: [VERSION, REVISION, REGISTRY] }
+    vars:
+      TAG: '{{trimPrefix "v" .VERSION}}'
+      R_IMAGE: "{{.REGISTRY}}/pentmax:{{.TAG}}"
+      R_RENDERER: "{{.REGISTRY}}/pentmax-renderer:{{.TAG}}"
+      R_CADDY: "{{.REGISTRY}}/pentmax-caddy:{{.TAG}}"
+    cmds:
+      - task: release:notes
+      - task: image:build
+        vars: { IMAGE: "{{.R_IMAGE}}", RENDERER_IMAGE: "{{.R_RENDERER}}", CADDY_IMAGE: "{{.R_CADDY}}", VERSION: "{{.VERSION}}", REVISION: "{{.REVISION}}" }
+      - task: image:notices
+        vars: { IMAGE: "{{.R_IMAGE}}", RENDERER_IMAGE: "{{.R_RENDERER}}", CADDY_IMAGE: "{{.R_CADDY}}" }
+      # Fails on a fixable high or critical vulnerability; writes the
+      # CycloneDX SBOMs that are attested and published.
+      - task: image:scan
+        vars: { IMAGE: "{{.R_IMAGE}}", RENDERER_IMAGE: "{{.R_RENDERER}}", CADDY_IMAGE: "{{.R_CADDY}}" }
+      # Every image reports the tag's version and the commit.
+      - docker run --rm --network none {{.R_IMAGE}} version | grep -F "pentmax {{.VERSION}} (rev {{substr 0 12 .REVISION}}, "
+      - docker run --rm --network none {{.R_RENDERER}} version | grep -F "pentmax-renderer {{.VERSION}} (rev {{substr 0 12 .REVISION}}, "
+      # ... and carries both in its OCI labels.
+      - >-
+        for ref in {{.R_IMAGE}} {{.R_RENDERER}} {{.R_CADDY}}; do
+        labels=$(docker inspect --format '{{"{{"}}index .Config.Labels "org.opencontainers.image.version"{{"}}"}} {{"{{"}}index .Config.Labels "org.opencontainers.image.revision"{{"}}"}}' "$ref") &&
+        test "$labels" = "{{.VERSION}} {{.REVISION}}" || { echo "$ref has the labels '$labels'"; exit 1; };
+        done
+      - rm -f {{.RELEASE_DIR}}/images.txt
+      - for: [pentmax, renderer, caddy]
+        task: release:push
+        vars:
+          NAME: "{{.ITEM}}"
+          REF: '{{if eq .ITEM "pentmax"}}{{.R_IMAGE}}{{else if eq .ITEM "renderer"}}{{.R_RENDERER}}{{else}}{{.R_CADDY}}{{end}}'
+      - cat {{.RELEASE_DIR}}/images.txt
+
+  release:push:
+    internal: true
+    cmds:
+      - docker push {{.REF}}
+      # The digest the registry stores; everything after this refers to it.
+      - >-
+        digest=$(docker inspect --format '{{"{{"}}range .RepoDigests{{"}}"}}{{"{{"}}println .{{"}}"}}{{"{{"}}end{{"}}"}}' {{.REF}}
+        | grep -F "{{splitList ":" .REF | initial | join ":"}}@sha256:" | head -n 1) &&
+        test -n "$digest" &&
+        echo "{{.NAME}} $digest" >> {{.RELEASE_DIR}}/images.txt
+
+  release:sign:
+    desc: Sign the pushed images by digest and attest their CycloneDX SBOMs (COSIGN_FLAGS, e.g. --key for a test registry; keyless in CI)
+    cmds:
+      - >-
+        while read -r name ref; do
+        {{.COSIGN}} sign --yes {{.COSIGN_FLAGS}} "$ref" &&
+        {{.COSIGN}} attest --yes {{.COSIGN_FLAGS}} --type cyclonedx --predicate "{{.SCAN_DIR}}/$name.cdx.json" "$ref" || exit 1;
+        done < {{.RELEASE_DIR}}/images.txt
+
+  release:verify:
+    desc: Verify the signatures and SBOM attestations of the pushed images (COSIGN_VERIFY_FLAGS, e.g. --key or the keyless identity)
+    requires: { vars: [COSIGN_VERIFY_FLAGS] }
+    cmds:
+      - >-
+        while read -r name ref; do
+        {{.COSIGN}} verify {{.COSIGN_VERIFY_FLAGS}} "$ref" > /dev/null &&
+        {{.COSIGN}} verify-attestation {{.COSIGN_VERIFY_FLAGS}} --type cyclonedx "$ref" > /dev/null &&
+        echo "$ref: signature and SBOM attestation verified" || exit 1;
+        done < {{.RELEASE_DIR}}/images.txt
+
+  release:cli:
+    desc: Build pentmax-cli for every published platform into bin/release/assets with its license and notices (VERSION)
+    requires: { vars: [VERSION] }
+    env:
+      CGO_ENABLED: "0"
+    vars:
+      PLATFORMS: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64]
+    cmds:
+      # A release tag with notes, never a dev build.
+      - task: release:notes
+      - mkdir -p {{.ASSETS_DIR}}
+      - for: { var: PLATFORMS }
+        cmd: >-
+          GOOS={{splitList "/" .ITEM | first}} GOARCH={{splitList "/" .ITEM | last}}
+          go build -trimpath -ldflags "-s -w -buildid= -X github.com/synt0x-lab/pentmax/internal/buildinfo.version={{.VERSION}}"
+          -o {{.ASSETS_DIR}}/pentmax-cli_{{.VERSION}}_{{splitList "/" .ITEM | first}}_{{splitList "/" .ITEM | last}}{{if eq (splitList "/" .ITEM | first) "windows"}}.exe{{end}}
+          ./cmd/pentmax-cli
+      - cp cmd/pentmax-cli/LICENSE {{.ASSETS_DIR}}/pentmax-cli_LICENSE.txt
+      - >-
+        go run ./scripts/licenses -title "pentmax-cli {{.VERSION}}" -targets {{join "," .PLATFORMS}}
+        -o {{.ASSETS_DIR}}/pentmax-cli_THIRD_PARTY_LICENSES.txt ./cmd/pentmax-cli
+
+  release:pandoc-source:
+    desc: Download the Pandoc source the renderer image's source offer names, checked against its SHA-256
+    vars:
+      PANDOC_SOURCE: pandoc-3.14.tar.gz
+      PANDOC_SOURCE_SHA256: 94804ddd05c67e9ad91740e7c010ba4ed4da96fada0f0b66d668e90cdd8aea38
+    cmds:
+      - mkdir -p {{.ASSETS_DIR}}
+      # The offer (deploy/licenses/pandoc/SOURCE-OFFER.md) names file and hash.
+      - grep -qF "{{.PANDOC_SOURCE_SHA256}}" deploy/licenses/pandoc/SOURCE-OFFER.md
+      - >-
+        curl --fail --silent --show-error --location --proto '=https' --tlsv1.2
+        -o {{.ASSETS_DIR}}/{{.PANDOC_SOURCE}} https://hackage.haskell.org/package/pandoc-3.14/{{.PANDOC_SOURCE}}
+      - echo "{{.PANDOC_SOURCE_SHA256}}  {{.ASSETS_DIR}}/{{.PANDOC_SOURCE}}" | sha256sum -c -
+
+  release:sboms:
+    desc: Copy the images' CycloneDX SBOMs into bin/release/assets under release names (VERSION)
+    requires: { vars: [VERSION] }
+    cmds:
+      - mkdir -p {{.ASSETS_DIR}}
+      - for: [pentmax, renderer, caddy]
+        cmd: cp {{.SCAN_DIR}}/{{.ITEM}}.cdx.json {{.ASSETS_DIR}}/{{if eq .ITEM "pentmax"}}pentmax{{else}}pentmax-{{.ITEM}}{{end}}_{{.VERSION}}.cdx.json
+
+  release:checksums:
+    desc: Write SHA256SUMS of every release asset and sign it (COSIGN_FLAGS; the bundle is SHA256SUMS.sigstore.json)
+    dir: "{{.ASSETS_DIR}}"
+    cmds:
+      - rm -f SHA256SUMS SHA256SUMS.sigstore.json
+      - sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS SHA256SUMS
+      - "{{.COSIGN}} sign-blob --yes {{.COSIGN_FLAGS}} --bundle SHA256SUMS.sigstore.json SHA256SUMS"
+
+  prod:secrets:
+    desc: Create random production secrets in deploy/secrets/ for the Compose stack (never overwrites)
+    cmds:
+      - >-
+        go run ./scripts/devsecret -container
+        {{.PROD_SECRETS_DIR}}/db_app_password
+        {{.PROD_SECRETS_DIR}}/db_migrate_password
+        {{.PROD_SECRETS_DIR}}/db_root_password
+        {{.PROD_SECRETS_DIR}}/audit_keys
+        {{.PROD_SECRETS_DIR}}/storage_keys
+        {{.PROD_SECRETS_DIR}}/mfa_keys
+        {{.PROD_SECRETS_DIR}}/vault_keys
+        {{.PROD_SECRETS_DIR}}/renderer_token
+      # Placeholder for the SMTP password the operator writes in.
+      - go run ./scripts/devsecret -container -empty {{.PROD_SECRETS_DIR}}/smtp_password
+
+  compose:up:
+    desc: Build and start the prod Compose stack (caddy, pentmax, renderer, mysql) and wait until healthy
+    deps: [prod:secrets]
+    cmds:
+      - "{{.COMPOSE}} --profile prod up -d --build --wait --wait-timeout 300"
+
+  compose:verify:
+    desc: Verify the running prod stack (health, non-root, read-only, capabilities, networks, HTTPS)
+    cmds:
+      - go run ./scripts/composecheck -compose deploy/compose.yaml
+
+  compose:mailcheck:
+    desc: Live mail check on the running prod stack through smtp-forward to a Mailpit server with a test CA (STARTTLS, TLS, refusals, ~3 minutes)
+    cmds:
+      - go run ./scripts/mailcheck -compose deploy/compose.yaml
+
+  compose:logs:
+    desc: Show the logs of the prod stack
+    cmds:
+      - "{{.COMPOSE}} --profile prod logs --no-color"
+
+  compose:down:
+    desc: Stop the prod stack (data volumes are kept)
+    cmds:
+      - "{{.COMPOSE}} --profile prod down"
+
+  dev:secrets:
+    desc: Create random development secrets in .secrets/ (never overwrites)
+    cmds:
+      - >-
+        go run ./scripts/devsecret -container
+        {{.DEV_SECRETS_DIR}}/db_app_password
+        {{.DEV_SECRETS_DIR}}/db_migrate_password
+        {{.DEV_SECRETS_DIR}}/db_root_password
+        {{.DEV_SECRETS_DIR}}/audit_keys
+        {{.DEV_SECRETS_DIR}}/storage_keys
+        {{.DEV_SECRETS_DIR}}/mfa_keys
+        {{.DEV_SECRETS_DIR}}/vault_keys
+
+  dev:db:
+    desc: Start the local MySQL 8.4 (Compose profile dev, 127.0.0.1:DEV_DB_PORT), bootstrapped like production
+    deps: [dev:secrets]
+    preconditions:
+      - sh: docker info
+        msg: "Docker is not running."
+    env:
+      DEV_DB_PORT: "{{.DEV_DB_PORT}}"
+      PENTMAX_SECRETS_DIR: "{{.ROOT_DIR}}/{{.DEV_SECRETS_DIR}}"
+    cmds:
+      - "{{.COMPOSE}} --profile dev up -d --wait mysql-dev"
+
+  dev:db:rm:
+    desc: Remove the local MySQL container and its data volume
+    env:
+      PENTMAX_SECRETS_DIR: "{{.ROOT_DIR}}/{{.DEV_SECRETS_DIR}}"
+    cmds:
+      - "{{.COMPOSE}} --profile dev rm --stop --force mysql-dev"
+      - docker volume rm pentmax-dev-mysql-data
+
+  dev:migrate:
+    desc: Apply database migrations to the local MySQL (task dev:db)
+    deps: [dev:secrets]
+    env:
+      PENTMAX_CONFIG: deploy/config/pentmax.example.yaml
+      PENTMAX_DATABASE_HOST: 127.0.0.1
+      PENTMAX_DATABASE_PORT: '{{.DEV_DB_PORT}}'
+      PENTMAX_DATABASE_MIGRATE_PASSWORD_FILE: "{{.DEV_SECRETS_DIR}}/db_migrate_password"
+    cmds:
+      - go run ./cmd/pentmax migrate up
+
+  run:
+    desc: Run the server locally against the local MySQL (task dev:db, task dev:migrate)
+    deps: [dev:secrets]
+    env:
+      PENTMAX_CONFIG: deploy/config/pentmax.example.yaml
+      PENTMAX_DATABASE_HOST: 127.0.0.1
+      PENTMAX_DATABASE_PORT: '{{.DEV_DB_PORT}}'
+      PENTMAX_DATABASE_APP_PASSWORD_FILE: "{{.DEV_SECRETS_DIR}}/db_app_password"
+      PENTMAX_AUDIT_KEYS_FILE: "{{.DEV_SECRETS_DIR}}/audit_keys"
+      PENTMAX_STORAGE_KEYS_FILE: "{{.DEV_SECRETS_DIR}}/storage_keys"
+      PENTMAX_MFA_KEYS_FILE: "{{.DEV_SECRETS_DIR}}/mfa_keys"
+      PENTMAX_VAULT_KEYS_FILE: "{{.DEV_SECRETS_DIR}}/vault_keys"
+      # WebAuthn needs a domain, not an IP address: open http://localhost:8080.
+      PENTMAX_MFA_WEBAUTHN_RP_ID: localhost
+      PENTMAX_MFA_WEBAUTHN_ORIGINS: http://localhost:8080
+      PENTMAX_STORAGE_PATH: .data/files
+      PENTMAX_REPORTS_TEMPLATES_PATH: .data/templates
+      PENTMAX_LOG_FORMAT: text
+      PENTMAX_LOG_LEVEL: debug
+      PENTMAX_SERVER_LISTEN_ADDRESS: 127.0.0.1:8080
+    cmds:
+      - go run ./cmd/pentmax serve
+
+  hooks:install:
+    desc: Install git hooks (lefthook) into this clone
+    cmds:
+      - "{{.TOOLS}} lefthook install"
+
+  clean:
+    desc: Remove build output
+    cmds:
+      - rm -rf bin .tools web/dist web/coverage web/playwright-report web/test-results
+      # Keep the placeholder that lets `go build` embed an empty web/dist.
+      - mkdir -p web/dist && touch web/dist/.gitkeep

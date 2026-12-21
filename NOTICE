@@ -1,0 +1,38 @@
+Pentmax
+Copyright (c) 2026 synt0x-lab
+
+Pentmax is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License, version 3 only
+(AGPL-3.0-only), as published by the Free Software Foundation. The license
+text is in LICENSE.
+
+Exceptions in the source repository (https://github.com/synt0x-lab/pentmax):
+
+- The command-line client pentmax-cli and the packages it consists of
+  (cmd/pentmax-cli, internal/api/internalclient, internal/buildinfo,
+  internal/id) are licensed under the Apache License, version 2.0; each of
+  these directories holds its LICENSE file.
+- Third-party code and content keep their own licenses: the FIRST CVSS v4.0
+  calculator port (internal/cvss, BSD-2-Clause), the OWASP checklists
+  (internal/checklist/builtin, CC BY-SA 4.0) and the SecLists password list
+  (internal/auth, MIT).
+
+Pentmax is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+details.
+
+If you run a modified version of Pentmax as a network service, section 13 of
+the AGPL requires you to offer its users the corresponding source code of
+your version.
+
+The container images contain third-party software. In each image, the
+file THIRD_PARTY_LICENSES next to this file (in /usr/share/doc/pentmax/,
+/usr/share/doc/pentmax-renderer/ or /usr/share/doc/pentmax-caddy/) lists
+every component with its license and reproduces the license and notice
+files. It is generated when the image is built and is not part of the
+source repository; `task licenses` writes the same files to bin/licenses/.
+The renderer image contains Pandoc (GPL-2.0 or later), run as a separate
+program; pandoc/SOURCE-OFFER.md next to this file in that image
+(deploy/licenses/pandoc/SOURCE-OFFER.md in the source repository) says
+where to get its source.

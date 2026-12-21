@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "retest",
+  "title": "Pentmax retest report",
+  "description": "The retest report template shipped with pentmax: cover with the original report's SHA-256, summary, results and the notes and evidence of each result.",
+  "data_schema": 1,
+  "kind": "retest"
+}

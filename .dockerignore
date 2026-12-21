@@ -1,0 +1,31 @@
+# Allow-list build context: everything is excluded unless listed below, so
+# secrets, local builds and private notes can never reach an image layer.
+*
+
+!go.mod
+!go.sum
+# License texts and the third-party notice tool and manifests .
+!LICENSE
+!NOTICE
+!scripts/licenses/
+!deploy/licenses/
+# The Caddy module, built with the repository root as context.
+!deploy/caddy/
+!cmd/
+!internal/
+!api/
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!web/
+web/node_modules/
+web/dist/
+web/coverage/
+web/playwright-report/
+web/test-results/
+web/e2e/
+**/*_test.go
+# Test inputs: no build embeds them (keeps the context small).
+**/testdata/
+**/*.test.ts
+**/*.test.tsx

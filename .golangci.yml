@@ -1,0 +1,115 @@
+# golangci-lint v2 configuration.
+# The binary version is pinned in Taskfile.yml (GOLANGCI_LINT_VERSION) and
+# verified by `task tools:check`.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+  # Lint the integration tests (task test:integration) as well.
+  build-tags:
+    - integration
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - depguard
+    - durationcheck
+    - errname
+    - errorlint
+    - exhaustive
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - nolintlint
+    - predeclared
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - thelper
+    - tparallel
+    - unconvert
+    - unparam
+    - usestdlibvars
+  settings:
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: io/ioutil
+              desc: deprecated; use io and os
+            - pkg: math/rand$
+              desc: use crypto/rand for anything security-relevant, math/rand/v2 otherwise
+            - pkg: github.com/pkg/errors
+              desc: use the standard errors package and fmt.Errorf with %w
+            - pkg: github.com/gorilla/mux
+              desc: routing uses net/http.ServeMux
+            - pkg: github.com/go-chi/chi
+              desc: routing uses net/http.ServeMux
+            - pkg: gorm.io/gorm
+              desc: data access uses sqlc-generated queries
+    exhaustive:
+      default-signifies-exhaustive: true
+    gosec:
+      excludes:
+        # G104 (unhandled errors) duplicates errcheck and, in audit mode, also
+        # flags explicit `_ =` discards, which are deliberate and reviewed.
+        - G104
+      config:
+        global:
+          audit: true
+    thelper:
+      # Inline table-test closures taking *testing.T are not helpers; real
+      # helpers still must take t first and be named t.
+      test:
+        begin: false
+      tb:
+        begin: false
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: var-naming
+        - name: indent-error-flow
+        - name: errorf
+        - name: error-return
+        - name: error-strings
+        - name: receiver-naming
+        - name: unused-parameter
+        - name: context-as-argument
+          arguments:
+            - allow-types-before: "*testing.T"
+        - name: context-keys-type
+  exclusions:
+    generated: strict
+    warn-unused: true
+    rules:
+      # Tests read files they created under t.TempDir().
+      - path: _test\.go$
+        linters: [gosec]
+        text: G304
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true
+    goimports:
+      local-prefixes:
+        - github.com/synt0x-lab/pentmax
+  exclusions:
+    generated: strict
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

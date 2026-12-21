@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pentmax.invalid/schema/retest-data.v1.json",
+  "title": "pentmax retest report data, schema 1",
+  "description": "data.json of a retest report: the results of one completed retest round, with the findings as the final report version it refers to showed them, and that version's SHA-256. Shared definitions come from report-data.v1.json. See docs/reporting/report-data.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind", "generated_at", "locale", "engagement", "original", "round", "results", "summary"],
+  "properties": {
+    "schema": { "const": 1 },
+    "kind": { "const": "retest" },
+    "generated_at": { "$ref": "report-data.v1.json#/$defs/time" },
+    "locale": { "type": "string", "minLength": 2, "maxLength": 35 },
+    "engagement": { "$ref": "report-data.v1.json#/properties/engagement" },
+    "original": {
+      "description": "The final report version the retest report refers to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "generated_at", "finalized_at", "pdf_sha256", "data_sha256", "template", "template_version"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "generated_at": { "$ref": "report-data.v1.json#/$defs/time" },
+        "finalized_at": { "$ref": "report-data.v1.json#/$defs/time" },
+        "pdf_sha256": { "$ref": "#/$defs/sha256" },
+        "data_sha256": { "$ref": "#/$defs/sha256" },
+        "template": { "type": "string", "minLength": 1 },
+        "template_version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "round": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "requested_via", "requested_at", "started_at", "completed_at"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "requested_via": { "enum": ["portal", "internal"] },
+        "requested_at": { "$ref": "report-data.v1.json#/$defs/time" },
+        "started_at": { "$ref": "report-data.v1.json#/$defs/time" },
+        "completed_at": { "$ref": "report-data.v1.json#/$defs/time" }
+      }
+    },
+    "results": {
+      "description": "Ordered by ref, the finding's number in the original.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/result" }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findings", "resolved", "not_resolved", "not_tested"],
+      "properties": {
+        "findings": { "type": "integer", "minimum": 0 },
+        "resolved": { "type": "integer", "minimum": 0 },
+        "not_resolved": { "type": "integer", "minimum": 0 },
+        "not_tested": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "title", "severity", "result", "tested_by", "tested_at", "note", "evidence"],
+      "properties": {
+        "ref": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "severity": { "$ref": "report-data.v1.json#/$defs/severity" },
+        "result": { "enum": ["resolved", "not_resolved", "not_tested"] },
+        "tested_by": { "$ref": "report-data.v1.json#/$defs/person" },
+        "tested_at": { "$ref": "report-data.v1.json#/$defs/time" },
+        "note": { "$ref": "report-data.v1.json#/$defs/document" },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["number", "caption", "file_name", "image", "missing"],
+            "properties": {
+              "number": { "type": "integer", "minimum": 1 },
+              "caption": { "type": "string" },
+              "file_name": { "type": "string" },
+              "image": {
+                "oneOf": [
+                  { "type": "null" },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["path", "format", "width", "height"],
+                    "properties": {
+                      "path": { "type": "string", "pattern": "^evidence/r[0-9]+-f[0-9]+-e[0-9]+\\.(png|jpg)$" },
+                      "format": { "enum": ["png", "jpg"] },
+                      "width": { "type": "integer", "minimum": 1 },
+                      "height": { "type": "integer", "minimum": 1 }
+                    }
+                  }
+                ]
+              },
+              "missing": { "enum": ["", "not_image", "too_large", "unreadable"] }
+            },
+            "if": { "properties": { "image": { "type": "null" } } },
+            "then": { "properties": { "missing": { "enum": ["not_image", "too_large", "unreadable"] } } },
+            "else": { "properties": { "missing": { "const": "" } } }
+          }
+        }
+      }
+    }
+  }
+}

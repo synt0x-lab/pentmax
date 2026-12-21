@@ -1,0 +1,11 @@
+# zizmor configuration. Every disabled or relaxed audit needs a
+# reason and a condition for revisiting it.
+rules:
+  self-repository:
+    # zizmor recommends GitHub's `uses: $/path` syntax (July 2026), which
+    # loads a local action from the running commit instead of the workspace.
+    # actionlint v1.7.12, the newest release, rejects that syntax. Our local
+    # action is used right after actions/checkout, before any step that could
+    # modify the workspace, so `./path` resolves to the same content.
+    # Revisit when actionlint supports `$/`.
+    disable: true

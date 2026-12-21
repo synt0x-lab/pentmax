@@ -1,0 +1,24 @@
+# Pentmax Compose rules for Opengrep. Tests: compose-security.test.yaml.
+rules:
+  - id: pentmax.compose.weakened-isolation
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Compose service weakens container isolation. Containers run
+      unprivileged, without added capabilities, on their own network
+      namespace.
+    pattern-either:
+      - pattern: "privileged: true"
+      - pattern: "network_mode: host"
+      - pattern: "pid: host"
+      - pattern: "ipc: host"
+      - pattern: |
+          cap_add: $X
+      - pattern: |
+          security_opt: [..., "seccomp:unconfined", ...]
+      - pattern: |
+          security_opt: [..., "apparmor:unconfined", ...]
+    paths:
+      include:
+        - "deploy/compose*.yaml"
+        - "*.test.yaml"

@@ -1,0 +1,275 @@
+# Pentmax configuration — example with all keys and their defaults.
+#
+# Precedence: built-in defaults < this file < PENTMAX_* environment variables.
+# Every key can be overridden by the environment variable shown next to it.
+#
+# SECRETS ARE NEVER STORED IN THIS FILE. Each secret is read from the file
+# named by its *_FILE environment variable (Docker secrets convention).
+# Secrets must be at least 16 characters, random, and not placeholder-like.
+#
+# Unknown keys and unknown PENTMAX_* variables are rejected at startup.
+
+server:
+  listen_address: ":8080"       # PENTMAX_SERVER_LISTEN_ADDRESS
+  read_header_timeout: 5s       # PENTMAX_SERVER_READ_HEADER_TIMEOUT (1s–1m)
+  read_timeout: 30s             # PENTMAX_SERVER_READ_TIMEOUT (1s–10m)
+  write_timeout: 60s            # PENTMAX_SERVER_WRITE_TIMEOUT (1s–10m)
+  idle_timeout: 120s            # PENTMAX_SERVER_IDLE_TIMEOUT (1s–30m)
+  shutdown_timeout: 20s         # PENTMAX_SERVER_SHUTDOWN_TIMEOUT (1s–5m)
+  max_header_bytes: 32768       # PENTMAX_SERVER_MAX_HEADER_BYTES (4 KiB–1 MiB)
+  max_body_bytes: 1048576       # PENTMAX_SERVER_MAX_BODY_BYTES (1 KiB–64 MiB)
+  # Comma-separated IP addresses/CIDR ranges of reverse proxies whose
+  # X-Forwarded-For header is trusted for the client address (throttling,
+  # audit). Empty trusts no proxy. List only proxies you operate; never a
+  # range that clients can send from. The Compose stack sets Caddy's network.
+  trusted_proxies: ""           # PENTMAX_SERVER_TRUSTED_PROXIES
+
+session:
+  idle_timeout: 30m             # PENTMAX_SESSION_IDLE_TIMEOUT (1m–24h)
+  absolute_timeout: 12h         # PENTMAX_SESSION_ABSOLUTE_TIMEOUT (5m–720h, ≥ idle_timeout)
+
+auth:
+  # Consecutive failed sign-ins before an account is locked; the lockout
+  # starts at login_lockout and doubles per further failure up to
+  # login_lockout_max. Responses never reveal whether an account is locked.
+  login_max_failures: 5         # PENTMAX_AUTH_LOGIN_MAX_FAILURES (3–100)
+  login_lockout: 1m             # PENTMAX_AUTH_LOGIN_LOCKOUT (1s–1h)
+  login_lockout_max: 1h         # PENTMAX_AUTH_LOGIN_LOCKOUT_MAX (1s–24h)
+  # Sign-in attempts per client address and window (all accounts together);
+  # excess attempts are answered with 429.
+  login_rate_limit: 20          # PENTMAX_AUTH_LOGIN_RATE_LIMIT (1–10000)
+  login_rate_window: 10m        # PENTMAX_AUTH_LOGIN_RATE_WINDOW (1s–24h)
+  # How long a password reset link stays valid; reset needs mail.
+  password_reset_ttl: 30m       # PENTMAX_AUTH_PASSWORD_RESET_TTL (5m–24h)
+  # How long a password set by an administrator signs in before the user
+  # must have changed it; 0 = until it is changed.
+  temporary_password_ttl: 168h  # PENTMAX_AUTH_TEMPORARY_PASSWORD_TTL (0 or 1h–2160h)
+
+mfa:
+  # Multi-factor authentication is mandatory for every user: TOTP authenticator apps, security keys/passkeys (WebAuthn) and
+  # single-use recovery codes.
+  # keys: PENTMAX_MFA_KEYS_FILE (required by `serve`)
+  #   Keys that encrypt TOTP secrets and WebAuthn credential records, one per
+  #   line: 32 random bytes as base64url (43 characters; `task prod:secrets`
+  #   creates one). The LAST line encrypts new values. Rotate by appending a
+  #   new line, restarting, and running `pentmax mfa rewrap`; then the older
+  #   lines may be removed. LOSING THE KEYS DISABLES EVERY TOTP AND SECURITY
+  #   KEY: users then need an administrator's MFA reset.
+  # Name of this installation in authenticator apps (no colons).
+  issuer: Pentmax               # PENTMAX_MFA_ISSUER
+  # WebAuthn relying party ID: the host name users open pentmax at (or a
+  # parent domain of it), without scheme or port; not an IP address.
+  # Security keys are bound to it — changing it later makes every
+  # registered key unusable. Required by `serve`.
+  webauthn_rp_id: ""            # PENTMAX_MFA_WEBAUTHN_RP_ID (e.g. pentmax.example.com)
+  # Comma-separated origins users open pentmax at; https only (http only for
+  # localhost). Required by `serve`.
+  webauthn_origins: ""          # PENTMAX_MFA_WEBAUTHN_ORIGINS (e.g. https://pentmax.example.com)
+
+vault:
+  # The credential vault: test credentials from clients, sealed
+  # with a data key per entry.
+  # keys: PENTMAX_VAULT_KEYS_FILE (required by `serve`)
+  #   Keys that wrap the data keys of the vault entries, one per line: 32
+  #   random bytes as base64url (43 characters; `task prod:secrets` creates
+  #   one). The LAST line wraps new data keys. Rotate by appending a new line,
+  #   restarting, and running `pentmax vault rewrap`; then the older lines
+  #   may be removed. LOSING THE KEYS MAKES EVERY STORED CREDENTIAL
+  #   UNREADABLE. Keep them apart from the storage and MFA keys.
+
+portal:
+  # Client portal invitations. The link is shown once to the
+  # inviting admin and handed over out of band when outbound mail is not configured.
+  # Origin client users open the portal at, used in invitation links; must be
+  # one of mfa.webauthn_origins. Empty: links use the admin's own origin.
+  url: ""                       # PENTMAX_PORTAL_URL (e.g. https://portal.example.com)
+  invitation_ttl: 72h           # PENTMAX_PORTAL_INVITATION_TTL (15m–336h)
+  # Changes and report downloads per portal account and window; more
+  # answer 429.
+  rate_limit: 60                # PENTMAX_PORTAL_RATE_LIMIT (1–10000)
+  rate_window: 10m              # PENTMAX_PORTAL_RATE_WINDOW (1s–24h)
+
+tokens:
+  # Personal API tokens of internal users for scripts and pentmax-cli.
+  # Every token expires; lifetimes are whole days.
+  default_lifetime: 720h        # PENTMAX_TOKENS_DEFAULT_LIFETIME (24h–8760h, 30 days)
+  max_lifetime: 2160h           # PENTMAX_TOKENS_MAX_LIFETIME (24h–8760h, 90 days)
+  max_per_user: 20              # PENTMAX_TOKENS_MAX_PER_USER (1–100)
+
+log:
+  level: info                  # PENTMAX_LOG_LEVEL: debug | info | warn | error
+  format: json                  # PENTMAX_LOG_FORMAT: json | text
+
+database:
+  host: mysql                   # PENTMAX_DATABASE_HOST
+  port: 3306                    # PENTMAX_DATABASE_PORT
+  name: pentmax                 # PENTMAX_DATABASE_NAME
+  app_user: pentmax_app         # PENTMAX_DATABASE_APP_USER (DML only)
+  migrate_user: pentmax_migrate # PENTMAX_DATABASE_MIGRATE_USER (DDL, migrations only)
+  # app_password:     PENTMAX_DATABASE_APP_PASSWORD_FILE     (required by `serve`)
+  # migrate_password: PENTMAX_DATABASE_MIGRATE_PASSWORD_FILE (required by `migrate`)
+  # TLS: "disabled" is acceptable only when MySQL is reachable exclusively over
+  # a private network on the same host (internal Compose network). Use
+  # "verify" whenever the database runs on another host.
+  tls: disabled                 # PENTMAX_DATABASE_TLS: disabled | verify
+  tls_ca_file: ""               # PENTMAX_DATABASE_TLS_CA_FILE (PEM; empty = system roots; verify only)
+  connect_timeout: 10s          # PENTMAX_DATABASE_CONNECT_TIMEOUT (1s–1m)
+  max_open_conns: 20            # PENTMAX_DATABASE_MAX_OPEN_CONNS (1–1000)
+  max_idle_conns: 10            # PENTMAX_DATABASE_MAX_IDLE_CONNS (0–max_open_conns)
+  conn_max_lifetime: 30m        # PENTMAX_DATABASE_CONN_MAX_LIFETIME (1s–24h)
+
+audit:
+  # keys: PENTMAX_AUDIT_KEYS_FILE (required by `serve`, `admin` and `audit`)
+  #   HMAC keys of the audit hash chain, one per line, at least 32 random
+  #   characters each. The LAST line signs new events; keep older lines so
+  #   that `pentmax audit verify` can still check events signed before a
+  #   rotation. Rotate by appending a new line and restarting. Losing a key
+  #   makes the events it signed unverifiable.
+  # Additionally write committed audit events to the application log as JSON
+  # (message "audit event"), so that a log shipper can keep an off-host copy.
+  forward: log                  # PENTMAX_AUDIT_FORWARD: log | none
+
+storage:
+  # Encrypted file storage. Every file is encrypted by pentmax with
+  # its own random data key (AES-256-GCM, 64 KiB segments) before it reaches
+  # the backend; the backend sees ciphertext under random names only.
+  # keys: PENTMAX_STORAGE_KEYS_FILE (required by `serve` and `storage`)
+  #   Key-encryption keys, one per line: 32 random bytes as base64url
+  #   (43 characters; `task prod:secrets` creates one). The LAST line wraps
+  #   the data keys of new files. Rotate by appending a new line, restarting,
+  #   and running `pentmax storage rewrap`; then the older lines may be
+  #   removed. LOSING THE KEYS MAKES ALL FILES UNREADABLE — back them up
+  #   separately from the files and the database.
+  backend: volume               # PENTMAX_STORAGE_BACKEND: volume | s3
+  # Directory of the volume backend; created (0700) if missing.
+  path: /var/lib/pentmax/files  # PENTMAX_STORAGE_PATH
+  s3:
+    # Base URL of an S3-compatible service; empty = AWS S3 in `region`.
+    endpoint: ""                # PENTMAX_STORAGE_S3_ENDPOINT
+    region: ""                  # PENTMAX_STORAGE_S3_REGION (e.g. us-east-1)
+    bucket: ""                  # PENTMAX_STORAGE_S3_BUCKET (must exist)
+    prefix: ""                  # PENTMAX_STORAGE_S3_PREFIX (e.g. pentmax/)
+    path_style: false           # PENTMAX_STORAGE_S3_PATH_STYLE (most self-hosted servers need true)
+    # http:// endpoints are refused unless allowed: object names, sizes and
+    # signed requests would be visible on the network. Only for a private
+    # network on the same host.
+    allow_http: false           # PENTMAX_STORAGE_S3_ALLOW_HTTP
+    ca_file: ""                 # PENTMAX_STORAGE_S3_CA_FILE (PEM; empty = system roots)
+    access_key_id: ""           # PENTMAX_STORAGE_S3_ACCESS_KEY_ID
+    # secret_access_key: PENTMAX_STORAGE_S3_SECRET_ACCESS_KEY_FILE (required for s3)
+
+uploads:
+  # Largest file accepted. The bundled Caddy configuration allows request
+  # bodies up to 1 GiB, the largest value accepted here.
+  max_bytes: 104857600          # PENTMAX_UPLOADS_MAX_BYTES (1 MiB–1 GiB)
+  # Transfer time allowed for one upload or download (replaces
+  # server.read_timeout/write_timeout for these requests).
+  timeout: 15m                  # PENTMAX_UPLOADS_TIMEOUT (1m–2h)
+  # Stored bytes per engagement across all files, evidence and evidence
+  # previews (at least max_bytes, at most 1 TiB; there is no "unlimited").
+  engagement_quota_bytes: 2147483648  # PENTMAX_UPLOADS_ENGAGEMENT_QUOTA_BYTES
+
+imports:
+  # Largest Burp, Nessus or Nmap file a tool import accepts. The
+  # file is read as a stream and not stored; what it yields is bounded on
+  # its own (16 MiB of text), so this limit does not change the memory use.
+  max_bytes: 67108864           # PENTMAX_IMPORTS_MAX_BYTES (1 MiB–512 MiB)
+
+search:
+  # Searches per user and window; more answer 429. Each search
+  # runs a full-text query per kind.
+  rate_limit: 30                # PENTMAX_SEARCH_RATE_LIMIT (1–10000)
+  rate_window: 1m               # PENTMAX_SEARCH_RATE_WINDOW (1s–24h)
+
+retention:
+  # Days after an engagement is closed or cancelled before the server purges
+  # it automatically (checked hourly, at most 20 per run). The
+  # purge is irreversible and leaves a tombstone with a purge report.
+  # 0 turns the automatic purge off and must be set explicitly.
+  evidence_days: 180            # PENTMAX_RETENTION_EVIDENCE_DAYS (0–36500)
+  # Log the engagements that are due instead of purging them.
+  dry_run: false                # PENTMAX_RETENTION_DRY_RUN
+
+monitoring:
+  # Free space, in percent of a file system, below which the server logs
+  # "disk space low" (with "disk_low":true) every hour for the volume
+  # backend's directory and the report templates. 0 turns the
+  # warning off; admins still see the space on the Settings page.
+  min_free_percent: 10          # PENTMAX_MONITORING_MIN_FREE_PERCENT (0–50)
+
+backup:
+  # age public keys that `pentmax backup create` encrypts archives to,
+  # separated by commas or spaces: "age1…" (X25519) or
+  # "age1pq1…" (post-quantum hybrid). Required by `backup create`. Not a
+  # secret: the identity that decrypts stays off this host
+  # (`pentmax backup keygen` makes a pair).
+  recipients: ""                # PENTMAX_BACKUP_RECIPIENTS (at most 16)
+  # The server logs "backup overdue" (with "backup_overdue":true) every hour
+  # once the newest finished backup is older than this. 0 turns the warning
+  # off; admins still see the last backup on the Settings page.
+  max_age: 26h                  # PENTMAX_BACKUP_MAX_AGE (0, or 1h–744h)
+
+findings:
+  # CVSS version the calculator starts with for a new finding; every
+  # finding can use either.
+  cvss_default: "3.1"           # PENTMAX_FINDINGS_CVSS_DEFAULT ("3.1" or "4.0")
+
+reports:
+  # Report languages that engagements and finding library translations may
+  # use: canonical BCP 47 tags, comma-separated, "en" required (it is the
+  # fallback). A language without report template catalogs falls back to
+  # English text in the template.
+  locales: "en"                 # PENTMAX_REPORTS_LOCALES (e.g. "en, de, pt-BR"; at most 20)
+  # Report template versions: one file per version, written only
+  # by uploads in the UI (files copied in by hand are removed). Not
+  # encrypted: templates hold no client data. Back this directory up with
+  # the database; every instance needs the same one.
+  templates_path: /var/lib/pentmax/templates  # PENTMAX_REPORTS_TEMPLATES_PATH
+  # Largest template ZIP, and separately its unpacked files.
+  template_max_bytes: 67108864  # PENTMAX_REPORTS_TEMPLATE_MAX_BYTES (1 MiB–1 GiB)
+
+renderer:
+  # The renderer container that turns report bundles into PDFs.
+  # Empty url: no renderer configured, reports cannot be rendered. The
+  # Compose stack sets http://renderer:8090 on the internal render network.
+  url: ""                       # PENTMAX_RENDERER_URL (http(s) base URL)
+  # token: PENTMAX_RENDERER_TOKEN_FILE (required when url is set)
+  #   Shared with the renderer's RENDERER_TOKEN_FILE; `task prod:secrets`
+  #   creates one.
+  # One request including the transfer; must exceed the renderer's
+  # RENDERER_TIMEOUT (default 2m).
+  timeout: 3m                   # PENTMAX_RENDERER_TIMEOUT (10s–40m)
+  # Must equal the renderer's RENDERER_MAX_BUNDLE_BYTES; larger bundles are
+  # refused before they are sent.
+  max_bundle_bytes: 268435456   # PENTMAX_RENDERER_MAX_BUNDLE_BYTES (1 MiB–4 GiB)
+  max_output_bytes: 268435456   # PENTMAX_RENDERER_MAX_OUTPUT_BYTES (1 MiB–4 GiB)
+
+jobs:
+  # Background jobs: how many run at once, and how long finished
+  # jobs are kept (they hold references and error codes only).
+  workers: 1                    # PENTMAX_JOBS_WORKERS (1–16)
+  retention: 168h               # PENTMAX_JOBS_RETENTION (1h–8760h)
+
+mail:
+  # Outbound e-mail: password reset links, portal invitations and
+  # notifications, which carry links only, never findings or credentials.
+  # Empty smtp_host: no mail; password reset is not offered and invitation
+  # links are shown to the inviting admin.
+  smtp_host: ""                 # PENTMAX_MAIL_SMTP_HOST (host name)
+  smtp_port: 587                # PENTMAX_MAIL_SMTP_PORT (1–65535)
+  # starttls (port 587; sending fails when the server does not offer it),
+  # tls (port 465), or none (clear text: only for a relay on the same host
+  # or a private network, and never with a password).
+  tls: starttls                 # PENTMAX_MAIL_TLS (starttls, tls, none)
+  # Where pentmax connects instead of smtp_host:smtp_port. The Compose stack
+  # sets the SMTP forwarder (smtp-forward:2525), which passes the connection
+  # on unchanged; TLS stays end to end and is verified for smtp_host.
+  connect_address: ""           # PENTMAX_MAIL_CONNECT_ADDRESS (host:port)
+  # AUTH PLAIN over TLS; both or neither.
+  username: ""                  # PENTMAX_MAIL_USERNAME
+  # password: PENTMAX_MAIL_PASSWORD_FILE
+  from: ""                      # PENTMAX_MAIL_FROM (e.g. Pentmax <pentmax@example.com>; required with smtp_host)
+  # PEM CA certificate(s) for the server; empty: the system roots.
+  ca_file: ""                   # PENTMAX_MAIL_CA_FILE
+  # One delivery: connecting, TLS and the SMTP dialogue.
+  timeout: 30s                  # PENTMAX_MAIL_TIMEOUT (5s–5m)

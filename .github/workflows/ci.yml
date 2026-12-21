@@ -1,0 +1,311 @@
+# Continuous integration. Every job calls the same `task` targets
+# developers run locally, so a red CI run can always be reproduced on a
+# laptop. Third-party actions are pinned by commit SHA (zizmor enforces it);
+# the workflow token is read-only except for the SARIF upload. The release
+# workflow calls this workflow for the tagged commit.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+  schedule:
+    # New advisories appear for unchanged code: rescan weekly.
+    - cron: "17 4 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Use exactly the toolchain setup-go installed from go.mod.
+  GOTOOLCHAIN: local
+  FORCE_COLOR: "1"
+
+jobs:
+  lint:
+    name: Lint, SAST, workflow audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          # Records every outbound connection of the job; the
+          # release workflow blocks everything outside its allow-list.
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Lint (Go, TypeScript, API drift, Opengrep, gitleaks, workflows)
+        run: task lint
+        env:
+          # Enables zizmor's online audits (e.g. impostor commits behind
+          # pinned SHAs). Read-only token.
+          GH_TOKEN: ${{ github.token }}
+
+  test:
+    name: Unit tests (race)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          # Records every outbound connection of the job; the
+          # release workflow blocks everything outside its allow-list.
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: task test
+        env:
+          # The renderer tests must not skip for want of Typst
+          # or Pandoc.
+          PENTMAX_REQUIRE_TYPST: "1"
+          PENTMAX_REQUIRE_PANDOC: "1"
+
+  integration:
+    name: Integration tests (MySQL container)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          # Records every outbound connection of the job; the
+          # release workflow blocks everything outside its allow-list.
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          web: "false"
+      - run: task test:integration
+        env:
+          PENTMAX_REQUIRE_TYPST: "1"
+          PENTMAX_REQUIRE_PANDOC: "1"
+
+  e2e:
+    name: End-to-end (Playwright, strict CSP)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          # Records every outbound connection of the job; the
+          # release workflow blocks everything outside its allow-list.
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install Chromium and its system libraries
+        run: pnpm --filter @pentmax/web exec playwright install --with-deps chromium
+      - run: task test:e2e
+        env:
+          # Report versions must render, not skip, DOCX too.
+          PENTMAX_REQUIRE_TYPST: "1"
+          PENTMAX_REQUIRE_PANDOC: "1"
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: web/playwright-report/
+          retention-days: 7
+
+  docx:
+    name: DOCX in LibreOffice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          # Records every outbound connection of the job; the
+          # release workflow blocks everything outside its allow-list.
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          web: "false"
+      - name: Install LibreOffice Writer (Ubuntu archive)
+        # The distribution's current package, not pinned: the
+        # check is that a mainstream LibreOffice reads our DOCX.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libreoffice-writer-nogui
+          soffice --version
+      - name: Render the DOCX and convert them with LibreOffice
+        run: task test:docx DOCX_OUT="$RUNNER_TEMP/docx"
+      - name: Upload the documents
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docx-samples
+          path: ${{ runner.temp }}/docx/
+          retention-days: 7
+
+  licenses:
+    name: Third-party licenses (allow-list)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          # Records every outbound connection of the job; the
+          # release workflow blocks everything outside its allow-list.
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Fails on a shipped dependency whose license is not allowed;
+      # the image builds run the same check.
+      - run: task licenses
+      - name: Upload the notices
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: third-party-licenses
+          path: bin/licenses/
+          retention-days: 30
+
+  vulnerabilities:
+    name: Dependency vulnerabilities and secrets in history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          # Records every outbound connection of the job; the
+          # release workflow blocks everything outside its allow-list.
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # full history for gitleaks
+      - uses: ./.github/actions/setup
+      - name: govulncheck, osv-scanner, pnpm audit
+        run: task vuln
+      - name: gitleaks (full git history)
+        run: task secrets:history
+
+  containers:
+    name: Image scan, SBOM, Compose stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      IMAGE: pentmax:ci
+      REVISION: ${{ github.sha }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          # Records every outbound connection of the job; the
+          # release workflow blocks everything outside its allow-list.
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          web: "false"
+      - name: Build the image
+        run: task image:build IMAGE="$IMAGE" REVISION="$REVISION"
+      - name: License and third-party notices in the images
+        run: task image:notices IMAGE="$IMAGE"
+      - name: Trivy (image vulnerabilities and secrets, Dockerfile misconfiguration) and SBOM
+        run: task image:scan IMAGE="$IMAGE"
+      - name: Upload the Trivy SARIF reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-sarif
+          path: bin/scan/*.sarif
+          retention-days: 7
+      - name: Upload SBOM (CycloneDX)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: |
+            bin/scan/pentmax.cdx.json
+            bin/scan/renderer.cdx.json
+          retention-days: 30
+      - name: Start the prod stack
+        run: task compose:up
+        env:
+          PENTMAX_IMAGE: ${{ env.IMAGE }}
+          PENTMAX_REVISION: ${{ github.sha }}
+      - name: Verify health, hardening, networks and HTTPS
+        run: task compose:verify
+      - name: Stack logs
+        if: failure()
+        run: task compose:logs
+      - name: Stop the stack
+        if: always()
+        run: task compose:down
+
+  code-scanning:
+    name: Code scanning (SARIF upload)
+    needs: [containers]
+    # A fork's pull request has no token that may write security events.
+    # Release tags are scanned by the run on main that preceded them.
+    if: >-
+      github.ref_type != 'tag' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          web: "false"
+      - name: Opengrep and zizmor as SARIF
+        run: task sarif
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Download the Trivy SARIF reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trivy-sarif
+          path: bin/sarif/trivy
+      # One upload per report: GitHub refuses two runs of one tool with the
+      # same category in an upload.
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with: { sarif_file: bin/sarif/opengrep.sarif, category: opengrep }
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with: { sarif_file: bin/sarif/zizmor.sarif, category: zizmor }
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with: { sarif_file: bin/sarif/trivy/pentmax.sarif, category: trivy-pentmax }
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with: { sarif_file: bin/sarif/trivy/renderer.sarif, category: trivy-renderer }
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with: { sarif_file: bin/sarif/trivy/caddy.sarif, category: trivy-caddy }

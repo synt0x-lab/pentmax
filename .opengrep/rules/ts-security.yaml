@@ -1,0 +1,52 @@
+# Pentmax TypeScript/React rules for Opengrep. They duplicate the
+# most important ESLint restrictions on purpose: a second, independent tool
+# that cannot be switched off by an eslint-disable comment. Tests:
+# ts-security.tsx.
+rules:
+  - id: pentmax.ts.raw-html-sink
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Raw HTML sink. Untrusted HTML is rendered only through the reviewed
+      sanitizing component; Trusted Types block these sinks at
+      runtime anyway.
+    pattern-either:
+      - pattern: <$EL dangerouslySetInnerHTML={...} />
+      - pattern: $X.innerHTML = $Y
+      - pattern: $X.outerHTML = $Y
+      - pattern: $X.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+      - pattern: document.writeln(...)
+    paths:
+      exclude:
+        # The Playwright test proves that the browser rejects the sink.
+        - web/e2e/
+
+  - id: pentmax.ts.dynamic-code
+    languages: [typescript]
+    severity: ERROR
+    message: Dynamic code evaluation is forbidden (and blocked by the CSP).
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: setTimeout("...", ...)
+      - pattern: setInterval("...", ...)
+
+  - id: pentmax.ts.cross-origin-credentials
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      API calls send credentials to the same origin only; cross-origin
+      credentials would break the CSRF model.
+    pattern: "{..., credentials: 'include', ...}"
+
+  - id: pentmax.ts.web-storage
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      Web storage is readable by any script on the origin. Never store
+      tokens or client data there; session state lives in the HttpOnly
+      cookie.
+    pattern-either:
+      - pattern: localStorage.$M(...)
+      - pattern: sessionStorage.$M(...)

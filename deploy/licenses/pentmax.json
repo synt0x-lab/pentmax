@@ -1,0 +1,38 @@
+{
+  "components": [
+    {
+      "kind": "vendored code",
+      "name": "FIRST CVSS v4.0 calculator",
+      "version": "cvss_score.js and tables, ported in internal/cvss",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/FIRSTdotorg/cvss-v4-calculator",
+      "reason": "internal/cvss/score40.go and first40_tables.go are a port of cvss_score.js and its lookup tables; the BSD-2-Clause license asks for the notice in binary distributions.",
+      "files": [
+        { "name": "LICENSE.FIRST", "path": "../../internal/cvss/LICENSE.FIRST", "sha256": "5d672639189da9bda914dd8c847069cc6959135000b17c45262bb742e5d3b392" }
+      ]
+    },
+    {
+      "kind": "content",
+      "name": "SecLists common-password lists (internal/auth/passwords.txt.gz)",
+      "version": "downloaded 2026-11-15, as recorded in PASSWORD_LIST.md",
+      "license": "MIT",
+      "source": "https://github.com/danielmiessler/SecLists (Passwords/Common-Credentials)",
+      "reason": "A filtered extract of three SecLists files is embedded in the binary as the password blocklist; the MIT license asks for its notice in copies.",
+      "files": [
+        { "name": "LICENSE.SecLists", "path": "../../internal/auth/LICENSE.SecLists", "sha256": "3dbdc93d5f8829de0941744841730a09c106d0732e5ae0e98ca1d77be7ded66c" }
+      ]
+    },
+    {
+      "kind": "content",
+      "name": "OWASP checklists (WSTG, ASVS, MASVS)",
+      "version": "as pinned in NOTICE.md",
+      "license": "CC-BY-SA-4.0",
+      "source": "https://owasp.org (origins and SHA-256 of every file in NOTICE.md)",
+      "reason": "Content, not code, embedded in the binary byte for byte; attribution and license travel with it. CC BY-SA 4.0 covers this content and its adaptations only, not Pentmax.",
+      "files": [
+        { "name": "NOTICE.md", "path": "../../internal/checklist/builtin/NOTICE.md", "sha256": "c342730851c45368d049528e52b59656ffc1956f2e4d9b07fbbc4f913214b1fc" },
+        { "name": "LICENSE-CC-BY-SA-4.0.txt", "path": "../../internal/checklist/builtin/LICENSE-CC-BY-SA-4.0.txt", "sha256": "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+# Scanner exceptions. Every entry needs a reason that
+# explains why the finding does not affect Pentmax, and an expiry: when it
+# passes, the finding fails CI again and must be re-reviewed. Never ignore a
+# finding in code that ships in the binary or the image when a fix exists;
+# fix it. osv-scanner reads this file directly; `task vuln:go` applies the
+# same entries to govulncheck's result (scripts/vulncheck), matching the Go
+# vulnerability IDs through their GHSA and CVE aliases.
+
+# ---------------------------------------------------------------------------
+# Typst v0.15.1, the prebuilt binary in the renderer image (task vuln:typst
+# scans the Cargo.lock of its source release). No newer Typst
+# release exists (checked 2026-12-19), and we do not rebuild Typst. Common
+# ground for every entry below: the renderer container has no network route
+# except the internal one to pentmax, no database and no keys; it runs only
+# `typst compile` on a bundle that pentmax writes, with a time limit and one
+# render at a time. Templates (Typst code, fonts, catalogs) are
+# uploaded by administrators, who are trusted with code that runs in the
+# renderer. User content reaches Typst only as string values in data.json,
+# which encoding/json writes from Go structs (its keys are fixed field
+# names), and as evidence images. Remove these entries with the next Typst
+# upgrade and scan again.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0367"
+ignoreUntil = 2027-02-15
+reason = """
+zip 8.0.0 (extraction flaws: SUID bits, symlinks, path traversal, AES
+authentication, decoder preallocation, header differential). In Typst only
+typst-cli's `self-update` feature uses zip, to unpack a downloaded update in
+`typst update`. The renderer never runs that command and has no network, so
+no ZIP archive is ever read. (Typst packages are tar.gz and are not
+downloaded either.)
+"""
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0368"
+ignoreUntil = 2027-02-15
+reason = "zip 8.0.0; same scope and reasoning as RUSTSEC-2026-0367."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0369"
+ignoreUntil = 2027-02-15
+reason = "zip 8.0.0; same scope and reasoning as RUSTSEC-2026-0367."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0429"
+ignoreUntil = 2027-02-15
+reason = "zip 8.0.0; same scope and reasoning as RUSTSEC-2026-0367."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0545"
+ignoreUntil = 2027-02-15
+reason = "zip 8.0.0; same scope and reasoning as RUSTSEC-2026-0367."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0546"
+ignoreUntil = 2027-02-15
+reason = "zip 8.0.0; same scope and reasoning as RUSTSEC-2026-0367."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0547"
+ignoreUntil = 2027-02-15
+reason = "zip 8.0.0; same scope and reasoning as RUSTSEC-2026-0367."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0548"
+ignoreUntil = 2027-02-15
+reason = "zip 8.0.0; same scope and reasoning as RUSTSEC-2026-0367."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0649"
+ignoreUntil = 2027-02-15
+reason = """
+serde_json 1.0.138: RawValue validation bypass, and with it a stack overflow
+past the nesting limit (RUSTSEC-2026-0650). Both need an object key equal to
+serde_json's private "$serde_json::private::RawValue" token. Typst parses
+data.json and the template's catalog; data.json is written by encoding/json
+from Go structs, so its keys are fixed field names and user text only ever
+appears as string values; catalogs come with administrator templates. The
+nesting of our own trees is capped (internal/markdown MaxDepth 24).
+"""
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0650"
+ignoreUntil = 2027-02-15
+reason = "serde_json 1.0.138 stack overflow via the RawValue token; same scope and reasoning as RUSTSEC-2026-0649."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0659"
+ignoreUntil = 2027-02-15
+reason = "serde_json 1.0.138: a bool map key can yield a non-UTF-8 error message. Affects only the text of an error for keys we never produce (see RUSTSEC-2026-0649); no memory safety impact."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0194"
+ignoreUntil = 2027-02-15
+reason = """
+quick-xml 0.38.3: quadratic attribute check and unbounded namespace
+allocation on untrusted XML. In Typst it is used by citationberg (CSL
+bibliography styles) and plist (syntax themes). Both read only files of an
+administrator template or Typst's embedded data; user content is never
+parsed as XML by Typst (SVG goes through roxmltree, and evidence images are
+raster formats checked by pentmax).
+"""
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0195"
+ignoreUntil = 2027-02-15
+reason = "quick-xml 0.38.3 namespace allocation; same scope and reasoning as RUSTSEC-2026-0194."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0009"
+ignoreUntil = 2027-02-15
+reason = """
+time 0.3.37: stack exhaustion when parsing RFC 2822 dates from user input.
+Typst formats dates and parses only ISO 8601 (plist themes, TOML in
+templates); it has no RFC 2822 parsing of document data, and pentmax hands
+dates to the templates as objects of numbers (year, month, day, ...).
+"""
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0592"
+ignoreUntil = 2027-02-15
+reason = """
+url 2.5.4: stack overflow in Url::origin() on nested blob: URLs. Used by
+typst-kit/ureq for package downloads and proxies (no network, no downloads
+in the renderer) and by hayagriva for bibliography entries of templates.
+Links in report data are written into the PDF, not resolved through
+Url::origin().
+"""
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0186"
+ignoreUntil = 2027-02-15
+reason = "memmap2 0.9.5: unchecked offset in advise_range/flush_range with out-of-range arguments (API misuse, not input-driven). fontdb only maps font files read-only and does not call these functions."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0204"
+ignoreUntil = 2027-02-15
+reason = "crossbeam-epoch 0.9.18: fmt::Pointer of Atomic/Shared dereferences invalid pointers. Only formatting such pointers triggers it; rayon's work-stealing deque (crossbeam-deque) never formats them."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0141"
+ignoreUntil = 2027-02-15
+reason = "Unmaintained-crate notice for bincode 1.3.3 (syntect): no known vulnerability; part of Typst's dependency tree, followed with Typst upgrades."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-02-15
+reason = "Unmaintained-crate notice for chrono 0.4.39 (typst-cli, typst-kit): no known vulnerability; part of Typst's dependency tree, followed with Typst upgrades."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0206"
+ignoreUntil = 2027-02-15
+reason = "Unmaintained-crate notice for rustybuzz 0.20.1 (text shaping): no known vulnerability; part of Typst's dependency tree, followed with Typst upgrades."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+ignoreUntil = 2027-02-15
+reason = "Unmaintained-crate notice for ttf-parser 0.25.1 (fonts): no known vulnerability; part of Typst's dependency tree, followed with Typst upgrades."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+ignoreUntil = 2027-02-15
+reason = "Unmaintained-crate notice for unsafe-libyaml 0.2.11 (serde_yaml): no known vulnerability; part of Typst's dependency tree, followed with Typst upgrades."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0320"
+ignoreUntil = 2027-02-15
+reason = "Unmaintained-crate notice for yaml-rust 0.4.5 (syntect): no known vulnerability; part of Typst's dependency tree, followed with Typst upgrades."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+ignoreUntil = 2027-02-15
+reason = "Unmaintained-crate notice for paste 1.0.15 (procedural macro, not in the binary): no known vulnerability; part of Typst's dependency tree, followed with Typst upgrades."

@@ -1,0 +1,6 @@
+# oapi-codegen configuration for the portal API.
+# Generate with `task gen:go-api`; `task lint` fails on drift.
+package: portalapi
+generate:
+  models: true
+  std-http-server: true

@@ -1,0 +1,16 @@
+# OpenAPI Overlay applied only when generating the pentmax-cli client:
+# the client keeps Markdown document trees as raw JSON instead
+# of the server's markdown.Node, so the CLI does not depend on the server's
+# Markdown parser. The contract itself is unchanged.
+overlay: 1.0.0
+info:
+  title: pentmax-cli client
+  version: 1.0.0
+actions:
+  # encoding/json is imported by the generated client anyway; a second
+  # import of it would not compile.
+  - target: $.components.schemas.MarkdownNode["x-go-type-import"]
+    remove: true
+  - target: $.components.schemas.MarkdownNode
+    update:
+      x-go-type: json.RawMessage

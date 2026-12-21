@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Web application and external network test",
+  "description": "Tell us what we should test and how. Answers can be saved as a draft and completed later.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["applications", "environment", "contact_during_test"],
+  "properties": {
+    "applications": {
+      "title": "Web applications to test",
+      "description": "One URL per line, including the scheme, e.g. https://app.example.com/.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 2048 },
+      "minItems": 1,
+      "maxItems": 100,
+      "x-pentmax-scope": { "type": "url", "in_scope": true }
+    },
+    "domains": {
+      "title": "Domains to include",
+      "description": "One domain per line. A leading *. includes the subdomains.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 253 },
+      "maxItems": 500,
+      "x-pentmax-scope": { "type": "domain", "in_scope": true }
+    },
+    "networks": {
+      "title": "External IP addresses and ranges to include",
+      "description": "One range per line in CIDR notation, e.g. 203.0.113.0/28; a single address is /32.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+      "maxItems": 500,
+      "x-pentmax-scope": { "type": "cidr", "in_scope": true }
+    },
+    "exclusions": {
+      "title": "Hosts that must not be tested",
+      "description": "One domain per line, e.g. third-party services or fragile systems.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 253 },
+      "maxItems": 500,
+      "x-pentmax-scope": { "type": "domain", "in_scope": false }
+    },
+    "environment": {
+      "title": "Which environment do we test?",
+      "type": "string",
+      "enum": ["Production", "Staging", "Test", "Other"]
+    },
+    "authenticated": {
+      "title": "Should the test include authenticated areas?",
+      "type": "boolean"
+    },
+    "roles": {
+      "title": "User roles to test",
+      "type": "array",
+      "items": { "type": "string", "enum": ["Anonymous", "Customer", "Administrator", "API client"] },
+      "uniqueItems": true,
+      "x-pentmax-show-if": { "question": "authenticated", "equals": true }
+    },
+    "user_count": {
+      "title": "Roughly how many users does the application have?",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000
+    },
+    "preferred_start": {
+      "title": "Preferred start date",
+      "type": "string",
+      "format": "date"
+    },
+    "contact_during_test": {
+      "title": "Who should we call if something goes wrong during the test?",
+      "description": "Name and phone number.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "notes": {
+      "title": "Anything else we should know?",
+      "description": "Maintenance windows, rate limits, WAF or IPS in front of the targets, earlier tests.",
+      "type": "string",
+      "maxLength": 5000,
+      "x-pentmax-widget": "textarea"
+    }
+  }
+}

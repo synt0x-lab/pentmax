@@ -1,0 +1,45 @@
+# Dependabot version updates. The 14-day cooldown keeps proposals
+# in line with the 14-day minimum release age of the project. Security updates are not
+# delayed by the cooldown; they still go through review and full CI.
+# (Settings are repeated per entry: Dependabot's schema has no defaults.)
+version: 2
+
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/tools", "/deploy/caddy"]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 14 }
+    open-pull-requests-limit: 5
+    groups:
+      go-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm # pnpm workspace (pnpm-lock.yaml)
+    directory: "/"
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 14 }
+    open-pull-requests-limit: 5
+    groups:
+      web-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker # base images pinned by digest
+    directories: ["/", "/deploy/caddy", "/deploy/renderer"]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 14 }
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: docker-compose # MySQL image in deploy/compose.yaml
+    directory: "/deploy"
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 14 }
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions # SHA pins, with the version comment
+    directory: "/"
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 14 }
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]

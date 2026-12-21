@@ -1,0 +1,16 @@
+# Test cases for compose-security.yaml.
+services:
+  bad:
+    image: example@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    # ruleid: pentmax.compose.weakened-isolation
+    privileged: true
+    # ruleid: pentmax.compose.weakened-isolation
+    network_mode: host
+    # ruleid: pentmax.compose.weakened-isolation
+    cap_add: [NET_ADMIN]
+  good:
+    image: example@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    # ok: pentmax.compose.weakened-isolation
+    cap_drop: [ALL]
+    # ok: pentmax.compose.weakened-isolation
+    read_only: true

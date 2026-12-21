@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<?xml-stylesheet href="file:///usr/bin/../share/nmap/nmap.xsl" type="text/xsl"?>
+<!-- Synthetic sample written for pentmax tests; not output of a real scan. -->
+<nmaprun scanner="nmap" args="nmap -sV -oX - 192.0.2.0/30" start="1795770000" version="7.95" xmloutputversion="1.05">
+<scaninfo type="syn" protocol="tcp" numservices="1000" services="1-1000"/>
+<verbose level="0"/>
+<debugging level="0"/>
+<host starttime="1795770001" endtime="1795770010"><status state="up" reason="echo-reply" reason_ttl="63"/>
+<address addr="192.0.2.30" addrtype="ipv4"/>
+<address addr="00:11:22:33:44:55" addrtype="mac" vendor="Example"/>
+<hostnames>
+<hostname name="web.example.test" type="PTR"/>
+</hostnames>
+<ports><extraports state="closed" count="997"><extrareasons reason="reset" count="997"/></extraports>
+<port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="63"/><service name="https" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="63"/><service name="ssh" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="25"><state state="filtered" reason="no-response" reason_ttl="0"/><service name="smtp" method="table" conf="3"/></port>
+</ports>
+<times srtt="1000" rttvar="500" to="100000"/>
+</host>
+<host><status state="down" reason="no-response" reason_ttl="0"/>
+<address addr="192.0.2.31" addrtype="ipv4"/>
+</host>
+<host><status state="up" reason="echo-reply" reason_ttl="63"/>
+<address addr="2001:db8::1" addrtype="ipv6"/>
+<hostnames/>
+</host>
+<runstats><finished time="1795770020" elapsed="20.00" exit="success"/><hosts up="2" down="1" total="3"/></runstats>
+</nmaprun>

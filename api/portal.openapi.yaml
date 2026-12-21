@@ -1,0 +1,2409 @@
+# Client portal API contract (/api/portal/). Source of truth for generated
+# server and client code (spec first: change this file, then run `task gen`).
+# Output schemas are dedicated allow-lists; never copy internal schemas here.
+openapi: 3.1.0
+info:
+  title: Pentmax Portal API
+  version: 0.1.0
+  description: >-
+    Internet-facing API used by client users of the Pentmax portal. Returns
+    only content explicitly published to the client.
+
+
+    Authentication uses a server-side session carried in the
+    `__Host-pentmax_session` cookie (HttpOnly, Secure, SameSite=Lax).
+    State-changing requests must be same-origin: cross-origin
+    requests are answered with 403, and request bodies must be
+    `application/json`.
+
+
+    Signing in takes the password and a second factor: a TOTP
+    code, a security key (WebAuthn) or a single-use recovery code. Until
+    every pending step is done the session is `partial` and accepts only
+    that step. Changing the own factors needs a recent re-authentication
+    with the password and a second factor.
+servers:
+  - url: /api/portal
+paths:
+  /session:
+    post:
+      operationId: createPortalSession
+      summary: Sign in to the portal
+      description: >-
+        Verifies e-mail address and password of a client user and starts a
+        new session. Every failure — unknown address, wrong password, locked
+        or deactivated account, internal account — returns the same 401
+        response.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalSignInRequest"
+      responses:
+        "201":
+          description: Signed in. The session cookie is set.
+          headers:
+            Set-Cookie:
+              description: The session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidCredentials"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    get:
+      operationId: getPortalSession
+      summary: Current portal session
+      description: >-
+        Returns the signed-in client user, or 401 without a valid session.
+        A `partial` session is returned as well, with its pending step.
+      responses:
+        "200":
+          description: The current portal session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalSession"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: deletePortalSession
+      summary: Sign out of the portal
+      description: >-
+        Ends the current session, if any, and clears the session cookie.
+        Idempotent: succeeds without a session as well.
+      security: []
+      responses:
+        "204":
+          description: Signed out. The session cookie is cleared.
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+  /session/password:
+    put:
+      operationId: changePortalPassword
+      summary: Change own password
+      description: >-
+        Replaces the password of the signed-in client user after verifying
+        the current one. Accepted for full sessions and for partial sessions
+        whose pending step is the password change. On success every session
+        of the user is revoked and a new session cookie is set. Wrong current
+        passwords count towards the account lockout.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalChangePasswordRequest"
+      responses:
+        "200":
+          description: Password changed. A new session cookie is set.
+          headers:
+            Set-Cookie:
+              description: The new session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalSession"
+        "400":
+          $ref: "#/components/responses/PasswordRejected"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongPassword"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /session/reauthenticate:
+    post:
+      operationId: reauthenticatePortal
+      summary: Confirm password and second factor for sensitive actions
+      description: >-
+        Verifies the password and a second factor (TOTP or security key; not
+        a recovery code) of the signed-in client user. Changing
+        the own factors is accepted for 5 minutes afterwards; until then it
+        answers 403 with code `reauthentication_required`. Failures count
+        towards the account lockout.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalReauthenticateRequest"
+      responses:
+        "204":
+          description: Confirmed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongPassword"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /session/mfa:
+    get:
+      operationId: getPortalMFAStatus
+      summary: Own second factors
+      description: >-
+        The TOTP authenticator, security keys and the number of unused
+        recovery codes of the signed-in user. Accepted for full sessions and
+        for partial sessions whose pending step is the set-up of a first
+        factor.
+      responses:
+        "200":
+          description: The factors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalMFAStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /session/mfa/verify:
+    post:
+      operationId: verifyPortalSecondFactor
+      summary: Complete the sign-in with the second factor
+      description: >-
+        Accepted for partial sessions whose pending step is the second
+        factor (`mfa_verification`): a TOTP code, a security key assertion
+        (options from POST /session/mfa/webauthn/assertion-options) or a
+        recovery code, which is used up. Every attempt counts towards the
+        account lockout; the attempt that locks the account also ends the
+        session. On success the session moves on to its next step or, with
+        none left, becomes full with a new session cookie. A full session
+        answers 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalMFAProof"
+      responses:
+        "200":
+          description: Verified. A new session cookie is set when the session became full.
+          headers:
+            Set-Cookie:
+              description: The new session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongSecondFactor"
+        "409":
+          $ref: "#/components/responses/WrongStep"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /session/mfa/webauthn/assertion-options:
+    post:
+      operationId: createPortalAssertionOptions
+      summary: Start a security key verification
+      description: >-
+        Returns the WebAuthn request options for
+        `navigator.credentials.get()`, for the second factor of the sign-in
+        or a re-authentication. Valid for 5 minutes and one attempt; a new
+        call replaces the previous ceremony. 409 `no_security_key` when the
+        user has none.
+      responses:
+        "200":
+          description: The options.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalWebAuthnOptions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "409":
+          $ref: "#/components/responses/WrongStep"
+  /session/mfa/totp/setup:
+    post:
+      operationId: beginPortalTOTPSetup
+      summary: Start setting up a TOTP authenticator
+      description: >-
+        Returns a new secret with its otpauth URI and QR code, valid for 10
+        minutes until confirmed with PUT /session/mfa/totp. Replaces an
+        unconfirmed set-up. A full session needs a recent re-authentication
+        (code `reauthentication_required`).
+      responses:
+        "200":
+          description: The new secret. Shown once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalTOTPSetup"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /session/mfa/totp:
+    put:
+      operationId: confirmPortalTOTP
+      summary: Confirm the TOTP authenticator
+      description: >-
+        Confirms the pending set-up with a current code and replaces an
+        existing authenticator. The first factor of an account also creates
+        recovery codes (shown once); in a partial session it completes the
+        sign-in with a new, full session cookie. A full session needs a
+        recent re-authentication.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalTOTPConfirmRequest"
+      responses:
+        "200":
+          description: Confirmed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalMFAEnrolment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongSecondFactor"
+        "409":
+          $ref: "#/components/responses/WrongStep"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+    delete:
+      operationId: deletePortalTOTP
+      summary: Remove the TOTP authenticator
+      description: >-
+        Full sessions after a recent re-authentication. The last factor
+        cannot be removed (409 `last_factor`).
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/WrongStep"
+  /session/mfa/webauthn/registration-options:
+    post:
+      operationId: createPortalRegistrationOptions
+      summary: Start registering a security key
+      description: >-
+        Returns the WebAuthn creation options for
+        `navigator.credentials.create()`. Valid for 5 minutes. At most 10
+        security keys per user (409 `too_many_security_keys`). A full
+        session needs a recent re-authentication.
+      responses:
+        "200":
+          description: The options.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalWebAuthnOptions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/WrongStep"
+  /session/mfa/webauthn/credentials:
+    post:
+      operationId: registerPortalSecurityKey
+      summary: Store a registered security key
+      description: >-
+        Verifies the browser's registration response against the pending
+        ceremony (origin, RP ID, challenge). The first factor of an account
+        also creates recovery codes; in a partial session it completes the
+        sign-in with a new, full session cookie. A full session needs a
+        recent re-authentication.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalSecurityKeyRequest"
+      responses:
+        "201":
+          description: Registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalMFAEnrolment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongSecondFactor"
+        "409":
+          $ref: "#/components/responses/WrongStep"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /session/mfa/webauthn/credentials/{credentialId}:
+    parameters:
+      - $ref: "#/components/parameters/CredentialID"
+    delete:
+      operationId: deletePortalSecurityKey
+      summary: Remove a security key
+      description: >-
+        Full sessions after a recent re-authentication. The last factor
+        cannot be removed (409 `last_factor`).
+      responses:
+        "204":
+          description: Removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/WrongStep"
+  /session/mfa/recovery-codes:
+    post:
+      operationId: regeneratePortalRecoveryCodes
+      summary: Replace the recovery codes
+      description: >-
+        Creates 10 new recovery codes (shown once) and invalidates the old
+        ones. Full sessions after a recent re-authentication.
+      responses:
+        "200":
+          description: The new codes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalRecoveryCodes"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/WrongStep"
+  /password-reset:
+    get:
+      operationId: getPasswordReset
+      summary: Whether password reset is offered
+      description: >-
+        Password reset needs outbound mail. The sign-in
+        page offers it only when `available` is true.
+      security: []
+      responses:
+        "200":
+          description: Availability.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordResetAvailability"
+    post:
+      operationId: requestPasswordReset
+      summary: Ask for a password reset link
+      description: >-
+        Queues a request to e-mail a reset link to the address.
+        The answer is 202 for every well-formed address, whether or not an
+        account has it, and it is given before anybody looks: the link goes
+        out later, only to an active account of this surface, at most once
+        every few minutes. Counts towards the per-client attempt limit.
+        Without outbound mail 404 with code `password_reset_unavailable`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetRequest"
+      responses:
+        "202":
+          description: Request accepted. Nothing is said about the address.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/PasswordResetUnavailable"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /password-reset/confirm:
+    post:
+      operationId: confirmPasswordReset
+      summary: Set a new password with a reset link
+      description: >-
+        Sets the password of the link's account, clears its lockout, ends
+        every session and API token of the account and uses up the link.
+        Second factors stay: signing in still needs one. The
+        token is sent in the body, never in a URL. An unknown, expired,
+        used or replaced link answers 404 with code
+        `password_reset_invalid`, whatever the reason. Counts towards the
+        per-client attempt limit.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetConfirm"
+      responses:
+        "204":
+          description: Password set. Sign in with it.
+        "400":
+          $ref: "#/components/responses/PasswordRejected"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/InvalidResetLink"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /invitation/inspect:
+    post:
+      operationId: inspectPortalInvitation
+      summary: Show whom an invitation is for
+      description: >-
+        Returns the e-mail address the new account will have and the
+        contact's name as suggested display name. The token is
+        sent in the body, never in a URL. An unknown, expired, used or
+        cancelled invitation answers 404 with code `invitation_invalid`,
+        whatever the reason. Counts towards the per-client attempt limit.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalInvitationToken"
+      responses:
+        "200":
+          description: The invitation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalInvitationInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/InvalidInvitation"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /invitation/accept:
+    post:
+      operationId: acceptPortalInvitation
+      summary: Accept an invitation and create the portal account
+      description: >-
+        Creates the portal account with the invited address, the chosen
+        password and display name, links it to the contact and uses up the
+        invitation, in one step. Starts a partial session whose
+        pending step is the set-up of a first second factor
+        (`mfa_enrolment`). An unusable invitation answers 404 with
+        code `invitation_invalid`. Counts towards the per-client attempt
+        limit.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalAcceptInvitationRequest"
+      responses:
+        "201":
+          description: Account created. The session cookie is set.
+          headers:
+            Set-Cookie:
+              description: The session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalSession"
+        "400":
+          $ref: "#/components/responses/PasswordRejected"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/InvalidInvitation"
+        "409":
+          $ref: "#/components/responses/AccountExists"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /engagements:
+    get:
+      operationId: listPortalEngagements
+      summary: Engagements of the own organization
+      description: >-
+        The engagements of the client the signed-in user belongs to, except
+        drafts and purged ones. Ordered by name, at most 1000.
+      responses:
+        "200":
+          description: The engagements.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalEngagementList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /engagements/{engagementId}:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+    get:
+      operationId: getPortalEngagement
+      summary: One engagement of the own organization
+      description: >-
+        Another organization's engagement answers exactly like a missing
+        one (404).
+      responses:
+        "200":
+          description: The engagement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalEngagement"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /engagements/{engagementId}/questionnaires:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+    get:
+      operationId: listPortalQuestionnaires
+      summary: The scoping questionnaires of an own engagement
+      responses:
+        "200":
+          description: The questionnaires, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalQuestionnaireList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /engagements/{engagementId}/questionnaires/{questionnaireId}:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+      - $ref: "#/components/parameters/QuestionnaireID"
+    get:
+      operationId: getPortalQuestionnaire
+      summary: A questionnaire with its questions and the saved answers
+      description: >-
+        `schema` is the questionnaire's JSON Schema in the subset of
+        that scoping questionnaires support; the form is drawn from it.
+      responses:
+        "200":
+          description: The questionnaire.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalQuestionnaire"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /engagements/{engagementId}/questionnaires/{questionnaireId}/answers:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+      - $ref: "#/components/parameters/QuestionnaireID"
+    put:
+      operationId: savePortalQuestionnaireAnswers
+      summary: Save the answers as a draft
+      description: >-
+        Required questions may be open and lists short; everything else is
+        validated against the schema.
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalAnswersRequest"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: Saved.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalQuestionnaire"
+        "400":
+          $ref: "#/components/responses/AnswersInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/QuestionnaireLocked"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /engagements/{engagementId}/questionnaires/{questionnaireId}/submit:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+      - $ref: "#/components/parameters/QuestionnaireID"
+    post:
+      operationId: submitPortalQuestionnaire
+      summary: Submit the answers
+      description: >-
+        The answers must satisfy the whole schema. Afterwards the
+        questionnaire is locked until the testing team returns it.
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalAnswersRequest"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: Submitted.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalQuestionnaire"
+        "400":
+          $ref: "#/components/responses/AnswersInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/QuestionnaireLocked"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /engagements/{engagementId}/reports:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+    get:
+      operationId: listPortalReports
+      summary: List the published reports of an engagement
+      description: >-
+        The final report versions the testing team published, newest first,
+        reports and retest reports (a retest report names its
+        round and the report it refers to with that PDF's SHA-256),
+        with the SHA-256 of each PDF and who of the client's organization
+        downloaded it when. Versions that were not published or
+        were withdrawn are not listed.
+      responses:
+        "200":
+          description: The published reports.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalReportList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /engagements/{engagementId}/reports/{reportId}/content:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+      - $ref: "#/components/parameters/ReportID"
+    get:
+      operationId: downloadPortalReport
+      summary: Download the PDF of a published report
+      description: >-
+        Always a download (`Content-Disposition: attachment`, named
+        `report-v<number>-<locale>.pdf` or
+        `retest-report-v<number>-<locale>.pdf`) with its SHA-256 in `Repr-Digest`
+        (RFC 9530). Every download is recorded with the user and the
+        SHA-256, visible to the testing team, before the first byte is sent.
+        A version that is not published answers 404.
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: The PDF.
+          headers:
+            Content-Disposition:
+              description: Always `attachment` with the file name.
+              schema:
+                type: string
+            Repr-Digest:
+              description: The SHA-256 of the PDF, `sha-256=:<base64>:` (RFC 9530).
+              schema:
+                type: string
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/FileUnavailable"
+  /engagements/{engagementId}/reports/{reportId}/docx:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+      - $ref: "#/components/parameters/ReportID"
+    get:
+      operationId: downloadPortalReportDOCX
+      summary: Download the DOCX of a published report
+      description: >-
+        The DOCX the testing team rendered with the PDF from the same report
+        data, when the version has one (`docx_sha256` is set):
+        always a download named `report-v<number>-<locale>.docx`, with its
+        SHA-256 in `Repr-Digest`, recorded like a PDF download before the
+        first byte. A version that is not published, or has no DOCX,
+        answers 404.
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: The DOCX.
+          headers:
+            Content-Disposition:
+              description: Always `attachment` with the file name.
+              schema:
+                type: string
+            Repr-Digest:
+              description: The SHA-256 of the DOCX, `sha-256=:<base64>:` (RFC 9530).
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/FileUnavailable"
+  /engagements/{engagementId}/findings:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+    get:
+      operationId: listPortalFindings
+      summary: List the findings of the published reports with their remediation status
+      description: >-
+        Every finding that a published report version contains, as the
+        newest such version shows it: its reference, title and severity.
+        The full description, impact and recommendation are in
+        the report. Findings of versions that were not published or were
+        withdrawn are not listed.
+      responses:
+        "200":
+          description: The published findings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalFindingList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /engagements/{engagementId}/findings/{findingId}:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+      - $ref: "#/components/parameters/FindingID"
+    get:
+      operationId: getPortalFinding
+      summary: Read a published finding with its remediation history
+      description: >-
+        A finding that is not published answers 404, exactly like a missing
+        one.
+      responses:
+        "200":
+          description: The finding.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalFinding"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /engagements/{engagementId}/findings/{findingId}/remediation:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+      - $ref: "#/components/parameters/FindingID"
+    post:
+      operationId: changePortalFindingRemediation
+      summary: Report a fix or accept the risk of a published finding
+      description: >-
+        `fix_reported` tells the testing team that the finding was fixed,
+        with an optional note; `risk_accepted` records that the client
+        accepts the risk and needs a note. A note without a change of the
+        status adds to the history. Notes are plain text the testing team
+        reads. The engagement must not be closed or cancelled (409, code
+        `engagement_state`). Only the remediation of a finding can be
+        changed here, nothing of its content.
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalRemediationInput"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: The finding with the change.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalFinding"
+        "400":
+          $ref: "#/components/responses/RemediationInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RemediationConflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /engagements/{engagementId}/retests:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+    get:
+      operationId: listPortalRetests
+      summary: List the retest rounds of an engagement
+      description: >-
+        Rounds newest first, with their findings as the newest
+        published report version shows them. The results are shown once a
+        round is completed; until then it is requested or in progress. A
+        round the team created shows no note and no name.
+      responses:
+        "200":
+          description: The rounds.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalRetestList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: requestPortalRetest
+      summary: Request a retest of published findings
+      description: >-
+        One to 200 published findings with an optional plain-text note for
+        the testing team. An engagement has at most one open round (409,
+        code `retest_open`); requests are possible after delivery until the
+        engagement is closed (409, code `engagement_state`). The team starts
+        or declines the request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalRetestInput"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "201":
+          description: The requested round.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalRetest"
+        "400":
+          $ref: "#/components/responses/RetestInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RetestConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /engagements/{engagementId}/retests/{retestId}/withdraw:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+      - $ref: "#/components/parameters/RetestID"
+    post:
+      operationId: withdrawPortalRetest
+      summary: Withdraw a retest request before the team starts it
+      description: >-
+        Only a round the client requested and the team has not started
+        (409, code `retest_state`, otherwise).
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: The withdrawn (cancelled) round.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalRetest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RetestConflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /engagements/{engagementId}/vault:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+    get:
+      operationId: listPortalVaultEntries
+      summary: List the credentials given for an engagement, without secrets
+      description: >-
+        Secrets are never returned to the portal: the vault is write-only
+        for the client. An entry can be replaced or deleted.
+      responses:
+        "200":
+          description: The entries, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalVaultEntryList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createPortalVaultEntry
+      summary: Give a test credential to the testing team
+      description: >-
+        The secret is encrypted and only the testing team can read it. It is
+        shredded when the engagement is closed or at `expires_at`. The
+        engagement must be in scoping, ready, testing or retest; it has at
+        most 100 entries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalVaultEntryInput"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "201":
+          description: Stored.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalVaultEntry"
+        "400":
+          $ref: "#/components/responses/VaultInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/VaultConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /engagements/{engagementId}/vault/{entryId}:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+      - $ref: "#/components/parameters/VaultEntryID"
+    put:
+      operationId: updatePortalVaultEntry
+      summary: Change a credential the client gave
+      description: >-
+        Replaces the description. A `secret` replaces the stored secret;
+        without it the secret is kept. Entries the testing team recorded
+        cannot be changed (code `team_entry`).
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalVaultEntryInput"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: Changed.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalVaultEntry"
+        "400":
+          $ref: "#/components/responses/VaultInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/VaultConflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+    delete:
+      operationId: deletePortalVaultEntry
+      summary: Delete a credential the client gave
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "204":
+          description: Deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/VaultConflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-pentmax_session
+  parameters:
+    QuestionnaireID:
+      name: questionnaireId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        x-go-type: id.ID
+        x-go-type-import:
+          path: github.com/synt0x-lab/pentmax/internal/id
+    IfMatch:
+      name: If-Match
+      in: header
+      description: >-
+        The ETag of the version the change is based on (`"<version>"`).
+        Required: a missing header answers 428.
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+    EngagementID:
+      name: engagementId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        x-go-type: id.ID
+        x-go-type-import:
+          path: github.com/synt0x-lab/pentmax/internal/id
+    ReportID:
+      name: reportId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        x-go-type: id.ID
+        x-go-type-import:
+          path: github.com/synt0x-lab/pentmax/internal/id
+    FindingID:
+      name: findingId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        x-go-type: id.ID
+        x-go-type-import:
+          path: github.com/synt0x-lab/pentmax/internal/id
+    RetestID:
+      name: retestId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        x-go-type: id.ID
+        x-go-type-import:
+          path: github.com/synt0x-lab/pentmax/internal/id
+    VaultEntryID:
+      name: entryId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        x-go-type: id.ID
+        x-go-type-import:
+          path: github.com/synt0x-lab/pentmax/internal/id
+    CredentialID:
+      name: credentialId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        x-go-type: id.ID
+        x-go-type-import:
+          path: github.com/synt0x-lab/pentmax/internal/id
+  headers:
+    ETag:
+      description: The current version of the object as a strong ETag (`"<version>"`).
+      schema:
+        type: string
+  responses:
+    PasswordResetUnavailable:
+      description: >-
+        Password reset is not offered: outbound mail is not configured (code
+        `password_reset_unavailable`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InvalidResetLink:
+      description: >-
+        The password reset link cannot be used (code
+        `password_reset_invalid`). The response never says why.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    FileUnavailable:
+      description: >-
+        The report exists but cannot be read: its stored copy is missing or
+        damaged (code `file_unavailable`). Nothing of it is sent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    AnswersInvalid:
+      description: >-
+        The request body is not valid JSON or does not match the schema, or
+        answers do not match the questionnaire (code `invalid_answers`,
+        member `fields`: the question names, or `answers` for the whole,
+        with a reason: `required`, `invalid`, `unknown`, `hidden` (the
+        other answers hide the question), `malformed`,
+        `too_large`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    VaultInvalid:
+      description: >-
+        The request body is not valid JSON or does not match the schema, or
+        a field is not valid (code `invalid_input`, member `fields` with a
+        reason: `required`, `invalid`, `too_long`, `in_the_past`,
+        `too_late`). The response never contains the secret.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    VaultConflict:
+      description: >-
+        The engagement no longer takes credentials (code
+        `engagement_state`), it has 100 entries already (code
+        `too_many_vault_entries`), or the testing team recorded the entry
+        (code `team_entry`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RemediationInvalid:
+      description: >-
+        The request body is not valid JSON or does not match the schema, or
+        a field is not valid (code `invalid_field`, member `fields`: `status`
+        with `invalid` or `not_allowed`, `note` with `required`, `invalid`
+        or `too_long`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RemediationConflict:
+      description: >-
+        The engagement is closed or cancelled (code `engagement_state`), the
+        finding is being retested (code `retest_pending`), or the finding has
+        200 history entries (code `too_many_records`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RetestInvalid:
+      description: >-
+        The request body is not valid JSON or does not match the schema, or
+        a field is not valid (code `invalid_field`, member `fields`:
+        `finding_ids` with `required`, `too_many` or `not_published`, `note`
+        with `invalid` or `too_long`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RetestConflict:
+      description: >-
+        The engagement has an open round (code `retest_open`) or 50 rounds
+        (code `too_many_records`), the engagement's state does not allow a
+        request (code `engagement_state`), or the round was started or
+        closed already (code `retest_state`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    QuestionnaireLocked:
+      description: >-
+        The questionnaire is submitted (code `questionnaire_submitted`), or
+        the engagement no longer takes answers (code `engagement_state`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PreconditionFailed:
+      description: >-
+        The object changed since the version in `If-Match` (code
+        `version_mismatch`), e.g. a colleague saved answers or the testing
+        team changed a remediation status. Reload it.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PreconditionRequired:
+      description: "`If-Match` is missing (code `precondition_required`)."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InvalidInvitation:
+      description: >-
+        The invitation cannot be used (code `invitation_invalid`). The
+        response never says why.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    AccountExists:
+      description: >-
+        An account with the invited address exists already (code
+        `email_taken`); ask for a new invitation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    BadRequest:
+      description: The request body is not valid JSON or does not match the schema.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InvalidCredentials:
+      description: Sign-in failed. The response never says why.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: No valid session.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    CrossOrigin:
+      description: Cross-origin state-changing request rejected (CSRF protection).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    UnsupportedMediaType:
+      description: The request body is not `application/json`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PasswordRejected:
+      description: >-
+        Invalid request body, or the new password violates the policy
+        (code `password_policy` with `violations`) or equals the current
+        one (code `same_password`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    WrongPassword:
+      description: >-
+        The current password is not correct (code `invalid_password`), or
+        the request is cross-origin.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    WrongSecondFactor:
+      description: >-
+        The second factor could not be verified (code
+        `invalid_second_factor`), or the request is cross-origin. The
+        response never says why.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    WrongStep:
+      description: >-
+        The session is not at this step (code `wrong_step`), the last factor
+        cannot be removed (code `last_factor`), the user has no security key
+        (code `no_security_key`), there are already 10 (code
+        `too_many_security_keys`), or no set-up or ceremony is pending
+        (code `no_pending_setup`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: >-
+        Re-authentication required (code `reauthentication_required`), or
+        the request is cross-origin.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Not found.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: The request body is too large.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RateLimited:
+      description: >-
+        This account made too many changes or report downloads in a short
+        time (code `rate_limited`; `portal.rate_limit` per
+        `portal.rate_window`). Nothing was changed or recorded.
+      headers:
+        Retry-After:
+          description: Seconds until the next request may succeed.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    TooManyRequests:
+      description: >-
+        Too many password attempts from this client address, or the account
+        is locked by failed attempts (code `account_locked`).
+      headers:
+        Retry-After:
+          description: Seconds until the next attempt may succeed.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    PasswordResetAvailability:
+      type: object
+      additionalProperties: false
+      required: [available]
+      properties:
+        available:
+          type: boolean
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          minLength: 1
+          maxLength: 254
+    PasswordResetConfirm:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          minLength: 1
+          maxLength: 512
+    PortalQuestionnaireState:
+      type: string
+      enum: [open, submitted]
+    PortalQuestionnaireList:
+      type: object
+      additionalProperties: false
+      required: [questionnaires]
+      properties:
+        questionnaires:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortalQuestionnaireSummary"
+    PortalQuestionnaireSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, state, editable, sent_at, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        title:
+          type: string
+        state:
+          $ref: "#/components/schemas/PortalQuestionnaireState"
+        editable:
+          type: boolean
+          description: The answers can be changed now.
+        return_reason:
+          type: string
+          description: Why the testing team returned it.
+        sent_at:
+          type: string
+          format: date-time
+        answered_at:
+          type: string
+          format: date-time
+        submitted_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+    PortalQuestionnaire:
+      type: object
+      additionalProperties: false
+      required: [id, title, state, editable, sent_at, version, schema, answers]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        title:
+          type: string
+        state:
+          $ref: "#/components/schemas/PortalQuestionnaireState"
+        editable:
+          type: boolean
+        return_reason:
+          type: string
+        sent_at:
+          type: string
+          format: date-time
+        answered_at:
+          type: string
+          format: date-time
+        submitted_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+        schema:
+          type: object
+          additionalProperties: true
+          x-go-type: json.RawMessage
+        answers:
+          type: object
+          additionalProperties: true
+          x-go-type: json.RawMessage
+    PortalAnswersRequest:
+      type: object
+      additionalProperties: false
+      required: [answers]
+      properties:
+        answers:
+          type: object
+          description: The answers by question name.
+          additionalProperties: true
+          x-go-type: json.RawMessage
+    PortalReportList:
+      type: object
+      additionalProperties: false
+      required: [reports]
+      properties:
+        reports:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortalReport"
+    PortalReport:
+      type: object
+      additionalProperties: false
+      required: [id, number, kind, locale, pdf_sha256, pdf_size, generated_at, published_at, latest, downloads]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        number:
+          type: integer
+        kind:
+          type: string
+          enum: [report, retest]
+          description: A report, or the report of one retest round.
+        retest_number:
+          type: integer
+          description: The round of a retest report.
+        original:
+          $ref: "#/components/schemas/PortalReportOriginal"
+        locale:
+          type: string
+        pdf_sha256:
+          type: string
+          description: Hex SHA-256 of the PDF.
+        pdf_size:
+          type: integer
+          format: int64
+        docx_sha256:
+          type: string
+          description: >-
+            Hex SHA-256 of the DOCX, when the version has one:
+            an editable copy with the same content as the PDF, which stays
+            the document of record.
+        docx_size:
+          type: integer
+          format: int64
+        generated_at:
+          type: string
+          format: date-time
+          description: The instant the report was made for.
+        published_at:
+          type: string
+          format: date-time
+        latest:
+          type: boolean
+          description: The newest published version of its kind.
+        downloads:
+          type: array
+          description: Who of the client's organization downloaded it when, newest first (at most 100).
+          items:
+            $ref: "#/components/schemas/PortalReportDownload"
+    PortalReportOriginal:
+      description: The report version a retest report refers to, with the SHA-256 of its PDF.
+      type: object
+      additionalProperties: false
+      required: [number, pdf_sha256]
+      properties:
+        number:
+          type: integer
+        pdf_sha256:
+          type: string
+          description: Hex SHA-256 of the original's PDF.
+    PortalReportDownload:
+      type: object
+      additionalProperties: false
+      required: [name, format, at]
+      properties:
+        name:
+          type: string
+        format:
+          type: string
+          enum: [pdf, docx]
+        at:
+          type: string
+          format: date-time
+    PortalRemediationStatus:
+      description: >-
+        `open`; `fix_reported` (the client reported a fix); `retest_pending`,
+        `resolved`, `not_resolved` (set by a retest); `risk_accepted`.
+      type: string
+      enum: [open, fix_reported, retest_pending, resolved, not_resolved, risk_accepted]
+    PortalFindingList:
+      type: object
+      additionalProperties: false
+      required: [findings]
+      properties:
+        findings:
+          type: array
+          description: The newest published version's findings in its order, then findings only older versions contain.
+          items:
+            $ref: "#/components/schemas/PortalFindingSummary"
+    PortalFindingSummary:
+      type: object
+      additionalProperties: false
+      required: [id, ref, title, severity, report_number, remediation_status, version, writable]
+      description: >-
+        A finding as the newest published report version that contains it
+        shows it. The report has its full text.
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        ref:
+          type: integer
+          description: The finding's number in that report version.
+        title:
+          type: string
+        severity:
+          type: string
+          enum: [info, low, medium, high, critical]
+        report_number:
+          type: integer
+          description: The number of that report version.
+        remediation_status:
+          $ref: "#/components/schemas/PortalRemediationStatus"
+        version:
+          type: integer
+          format: int64
+          description: The version of the remediation (`If-Match` of a change).
+        writable:
+          type: boolean
+          description: The client may change the remediation now.
+    PortalFinding:
+      type: object
+      additionalProperties: false
+      required: [id, ref, title, severity, report_number, remediation_status, version, writable, events]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        ref:
+          type: integer
+        title:
+          type: string
+        severity:
+          type: string
+          enum: [info, low, medium, high, critical]
+        report_number:
+          type: integer
+        remediation_status:
+          $ref: "#/components/schemas/PortalRemediationStatus"
+        version:
+          type: integer
+          format: int64
+        writable:
+          type: boolean
+        events:
+          type: array
+          description: The remediation history, oldest first (at most 200).
+          items:
+            $ref: "#/components/schemas/PortalRemediationEvent"
+    PortalRetestInput:
+      type: object
+      additionalProperties: false
+      required: [finding_ids]
+      properties:
+        finding_ids:
+          type: array
+          minItems: 1
+          maxItems: 400
+          description: One to 200 distinct published findings.
+          items:
+            type: string
+            format: uuid
+            x-go-type: id.ID
+            x-go-type-import:
+              path: github.com/synt0x-lab/pentmax/internal/id
+        note:
+          type: string
+          maxLength: 4000
+          description: Plain text of at most 2,000 characters for the testing team.
+    PortalRetestList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortalRetest"
+    PortalRetest:
+      type: object
+      additionalProperties: false
+      required: [id, number, state, note, by_team, requested_at, close_reason, version, withdrawable, findings]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        number:
+          type: integer
+        state:
+          type: string
+          enum: [requested, in_progress, completed, declined, cancelled]
+        note:
+          type: string
+          description: The client's note; empty for a round the team created.
+        by_team:
+          type: boolean
+          description: The testing team created the round.
+        by:
+          type: string
+          description: The name of the client's user who requested it.
+        requested_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+        closed_at:
+          type: string
+          format: date-time
+        close_reason:
+          type: string
+          description: >-
+            The team's reason of a decline or cancellation; empty otherwise.
+            A declined round with an empty reason was declined because the
+            engagement was closed.
+        version:
+          type: integer
+          format: int64
+          description: The version of the round (`If-Match` of a withdrawal).
+        withdrawable:
+          type: boolean
+          description: The client may withdraw the request now.
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortalRetestFinding"
+    PortalRetestFinding:
+      type: object
+      additionalProperties: false
+      required: [id, ref, title, severity]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        ref:
+          type: integer
+        title:
+          type: string
+        severity:
+          type: string
+          enum: [info, low, medium, high, critical]
+        result:
+          type: string
+          enum: [resolved, not_resolved, not_tested]
+          description: Present once the round is completed.
+    PortalRemediationEvent:
+      type: object
+      additionalProperties: false
+      required: [id, from, to, note, by_team, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        from:
+          $ref: "#/components/schemas/PortalRemediationStatus"
+        to:
+          $ref: "#/components/schemas/PortalRemediationStatus"
+        note:
+          type: string
+          description: Plain text; empty when none was given.
+        by_team:
+          type: boolean
+          description: The testing team made the change (no name is given then).
+        by:
+          type: string
+          description: The name of the client's user who made the change.
+        created_at:
+          type: string
+          format: date-time
+    PortalRemediationInput:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [fix_reported, risk_accepted]
+        note:
+          type: string
+          maxLength: 10000
+          description: Plain text. Required for `risk_accepted` and when the status stays.
+    PortalVaultEntryList:
+      type: object
+      additionalProperties: false
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortalVaultEntry"
+    PortalVaultEntryInput:
+      type: object
+      additionalProperties: false
+      required: [label, kind]
+      description: >-
+        A credential. Everything but `secret` is a description that the
+        client and the testing team see; do not put secrets there.
+      properties:
+        label:
+          type: string
+          maxLength: 200
+        kind:
+          type: string
+          enum: [password, api_key, ssh_key, certificate, other]
+        username:
+          type: string
+          maxLength: 320
+        target:
+          type: string
+          maxLength: 2048
+          description: Where the credential is used (URL, host, application).
+        notes:
+          type: string
+          maxLength: 2000
+        expires_at:
+          type: string
+          format: date-time
+          description: When the secret is shredded; at most 180 days ahead.
+        secret:
+          type: string
+          maxLength: 16384
+          description: >-
+            The secret as text (UTF-8, no NUL), at most 16 KiB. Required for a
+            new entry; omitted on a change, the stored secret is kept.
+    PortalVaultEntry:
+      type: object
+      additionalProperties: false
+      required: [id, label, kind, username, target, notes, created_via, created_at, updated_at, version, editable]
+      description: An entry without its secret, which the portal never returns.
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        label:
+          type: string
+        kind:
+          type: string
+          enum: [password, api_key, ssh_key, certificate, other]
+        username:
+          type: string
+        target:
+          type: string
+        notes:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        secret_set_at:
+          type: string
+          format: date-time
+        shredded_at:
+          type: string
+          format: date-time
+        shred_reason:
+          type: string
+          enum: [engagement_closed, expired]
+        created_via:
+          type: string
+          enum: [portal, internal]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+        editable:
+          type: boolean
+          description: The client may change or delete the entry now.
+    PortalFieldProblem:
+      type: object
+      additionalProperties: false
+      required: [field, reason]
+      properties:
+        field:
+          type: string
+        reason:
+          type: string
+    PortalInvitationToken:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 64
+    PortalInvitationInfo:
+      type: object
+      additionalProperties: false
+      required: [email, display_name, expires_at]
+      properties:
+        email:
+          type: string
+          maxLength: 254
+        display_name:
+          type: string
+          maxLength: 200
+          description: The contact's name, suggested as display name.
+        expires_at:
+          type: string
+          format: date-time
+    PortalAcceptInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [token, password, display_name]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          minLength: 1
+          maxLength: 512
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+    PortalEngagementList:
+      type: object
+      additionalProperties: false
+      required: [engagements]
+      properties:
+        engagements:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/PortalEngagement"
+    PortalEngagement:
+      description: >-
+        An engagement as the portal shows it: a dedicated allow-list,
+        without notes, team or anything internal.
+      type: object
+      additionalProperties: false
+      required: [id, name, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        name:
+          type: string
+          maxLength: 200
+        state:
+          type: string
+          enum: [scoping, ready, testing, reporting, delivered, remediation, retest, closed, cancelled]
+        state_changed_at:
+          type: string
+          format: date-time
+    PortalSignInRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 512
+    PortalChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 512
+        new_password:
+          type: string
+          minLength: 1
+          maxLength: 512
+    PortalReauthenticateRequest:
+      type: object
+      additionalProperties: false
+      required: [password, mfa]
+      properties:
+        password:
+          type: string
+          minLength: 1
+          maxLength: 512
+        mfa:
+          $ref: "#/components/schemas/PortalMFAProof"
+    PortalSession:
+      type: object
+      additionalProperties: false
+      required: [user, state, password_change_required, has_mfa]
+      properties:
+        user:
+          $ref: "#/components/schemas/PortalUser"
+        state:
+          type: string
+          enum: [full, partial]
+          description: >-
+            `partial`: only the pending step is allowed.
+        pending_step:
+          type: string
+          enum: [mfa_verification, password_change, mfa_enrolment]
+          description: >-
+            The step a partial session waits for: the second factor, a
+            password change, or the set-up of a first factor.
+        password_change_required:
+          type: boolean
+        has_mfa:
+          type: boolean
+          description: The user has a confirmed second factor.
+    PortalMFAProof:
+      description: >-
+        A second factor: `code` for `totp` and `recovery_code`,
+        `credential` (the PublicKeyCredential as JSON) for `webauthn`.
+      type: object
+      additionalProperties: false
+      required: [method]
+      properties:
+        method:
+          type: string
+          enum: [totp, webauthn, recovery_code]
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+        credential:
+          type: object
+          description: The assertion response of `navigator.credentials.get()`.
+          additionalProperties: true
+          x-go-type: json.RawMessage
+    PortalMFAStatus:
+      type: object
+      additionalProperties: false
+      required: [security_keys, recovery_codes_remaining]
+      properties:
+        totp:
+          $ref: "#/components/schemas/PortalTOTPAuthenticator"
+        security_keys:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/PortalSecurityKey"
+        recovery_codes_remaining:
+          type: integer
+          minimum: 0
+    PortalTOTPAuthenticator:
+      type: object
+      additionalProperties: false
+      required: [created_at]
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+    PortalSecurityKey:
+      type: object
+      additionalProperties: false
+      required: [id, name, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+    PortalTOTPSetup:
+      type: object
+      additionalProperties: false
+      required: [secret, uri, qr, expires_at]
+      properties:
+        secret:
+          type: string
+          description: Base32, for manual entry.
+        uri:
+          type: string
+          description: The otpauth:// URI the QR code encodes.
+        qr:
+          $ref: "#/components/schemas/PortalQRCode"
+        expires_at:
+          type: string
+          format: date-time
+    PortalQRCode:
+      description: >-
+        The QR code as module rows of `0` (light) and `1` (dark), drawn by the
+        client; no image is transferred.
+      type: object
+      additionalProperties: false
+      required: [size, rows]
+      properties:
+        size:
+          type: integer
+          minimum: 21
+          maximum: 177
+        rows:
+          type: array
+          items:
+            type: string
+    PortalTOTPConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 16
+    PortalWebAuthnOptions:
+      type: object
+      additionalProperties: false
+      required: [options]
+      properties:
+        options:
+          type: object
+          description: >-
+            PublicKeyCredentialCreationOptions or ...RequestOptions as JSON
+            (binary fields base64url).
+          additionalProperties: true
+          x-go-type: json.RawMessage
+    PortalSecurityKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [name, credential]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        credential:
+          type: object
+          description: The attestation response of `navigator.credentials.create()`.
+          additionalProperties: true
+          x-go-type: json.RawMessage
+    PortalMFAEnrolment:
+      type: object
+      additionalProperties: false
+      properties:
+        recovery_codes:
+          type: array
+          description: Present when this was the account's first factor. Shown once.
+          items:
+            type: string
+        session:
+          $ref: "#/components/schemas/PortalSession"
+        security_key_id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+    PortalRecoveryCodes:
+      type: object
+      additionalProperties: false
+      required: [recovery_codes]
+      properties:
+        recovery_codes:
+          type: array
+          items:
+            type: string
+
+    PortalUser:
+      description: The signed-in client user. Deliberately without internal identifiers or role.
+      type: object
+      additionalProperties: false
+      required: [email, display_name]
+      properties:
+        email:
+          type: string
+          maxLength: 254
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+    Problem:
+      description: RFC 9457 problem details (defined separately per surface).
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 100
+          maximum: 599
+        detail:
+          type: string
+        request_id:
+          type: string
+        code:
+          type: string
+          description: Stable machine-readable reason where clients must react to it.
+        violations:
+          type: array
+          description: Password policy violations (code `password_policy`).
+          items:
+            type: string
+            enum: [too_short, too_long, invalid_character, common, contains_context, repetitive]
+        fields:
+          type: array
+          description: >-
+            The invalid answers of a questionnaire (code `invalid_answers`) or
+            the invalid field of a request (code `invalid_field`).
+          items:
+            $ref: "#/components/schemas/PortalFieldProblem"
+security:
+  - session: []

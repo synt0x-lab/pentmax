@@ -1,0 +1,10 @@
+{
+  // Solution file for editors and typescript-eslint's project service. Type
+  // checking runs per project: `pnpm run typecheck`.
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.internal.json" },
+    { "path": "./tsconfig.portal.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}

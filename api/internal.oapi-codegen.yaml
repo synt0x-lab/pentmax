@@ -1,0 +1,6 @@
+# oapi-codegen configuration for the internal API.
+# Generate with `task gen:go-api`; `task lint` fails on drift.
+package: internalapi
+generate:
+  models: true
+  std-http-server: true

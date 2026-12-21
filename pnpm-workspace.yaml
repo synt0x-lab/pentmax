@@ -1,0 +1,41 @@
+# pnpm workspace and supply-chain settings (pnpm >= 12).
+packages:
+  - web
+
+# Exact versions in package.json; upgrades are explicit, reviewed changes.
+saveExact: true
+
+# Refuse to resolve versions published less than 14 days ago. Most malicious
+# npm releases are detected and unpublished within days.
+minimumReleaseAge: 20160 # minutes
+minimumReleaseAgeStrict: true
+
+# Fail if a package's provenance/trust level drops compared to earlier
+# releases (typical sign of a hijacked maintainer account).
+trustPolicy: no-downgrade
+
+# Transitive dependencies may only come from the registry.
+blockExoticSubdeps: true
+
+# Dependency lifecycle scripts never run unless explicitly reviewed and
+# listed in allowBuilds; unreviewed scripts fail the install.
+strictDepBuilds: true
+dangerouslyAllowAllBuilds: false
+allowBuilds: {}
+
+engineStrict: true
+# Agent skills that dependencies ship (skills/*/SKILL.md, pnpm >= 12.11)
+# are never linked into .claude/skills or other agent directories:
+# instructions for coding agents are not taken from third-party packages.
+# pnpm links none without approval; each such package is denied here
+# explicitly, so that installs stop asking.
+permissions:
+  '@tanstack/react-router':
+    skills: false
+
+# openapi-typescript (latest 7.13.0) declares typescript ^5.x; it runs on
+# TypeScript 6. task lint's check:api regenerates both schemas and fails on
+# any difference, so a break shows at once.
+peerDependencyRules:
+  allowedVersions:
+    openapi-typescript>typescript: '6'

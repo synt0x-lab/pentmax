@@ -1,0 +1,8 @@
+{
+  // Build, test and E2E configuration plus Playwright specs (run in Node).
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["*.config.ts", "bundled-packages.ts", "bundled-packages.test.ts", "e2e", "src/test-setup.ts"]
+}

@@ -1,0 +1,47 @@
+/* Tailwind CSS v4: compiled at build time into a static stylesheet served
+   from /assets/ (CSP style-src 'self'; no runtime style injection). The
+   fonts are bundled the same way (font-src 'self'). */
+@import "tailwindcss";
+@import "./theme.css";
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Semantic colours, light and Graphite. */
+  --color-canvas: light-dark(#f5f6f8, #0e1014);
+  --color-surface: light-dark(#ffffff, #15181e);
+  --color-surface-alt: light-dark(#f9fafb, #1b1f26);
+  --color-line: light-dark(#e4e7ec, #272c35);
+  --color-line-strong: light-dark(#d5dae1, #343a45);
+  --color-ink: light-dark(#111827, #e7eaf0);
+  --color-ink-soft: light-dark(#374151, #c4cad4);
+  --color-ink-muted: light-dark(#5b6475, #9ba3b1);
+  --color-accent: light-dark(#4338ca, #818cf8);
+  --color-accent-hover: light-dark(#3730a3, #a5b4fc);
+  --color-on-accent: light-dark(#ffffff, #0b0d2a);
+  --color-accent-soft: light-dark(#e0e7ff, #272b55);
+  --color-accent-soft-ink: light-dark(#3730a3, #c7d2fe);
+  /* The navigation is dark in both themes. */
+  --color-nav: light-dark(#0f1420, #08090c);
+  --color-nav-ink: light-dark(#cbd2de, #c4cad4);
+  --color-nav-muted: light-dark(#8a94a6, #9ba3b1);
+  --color-nav-active: light-dark(#1e2636, #1d2129);
+  --color-nav-strong: light-dark(#ffffff, #e7eaf0);
+  --color-nav-line: light-dark(#1e2636, #1e222a);
+  --color-nav-accent: #a5b4fc;
+}
+
+/* The system's setting decides unless the user picked a theme (theme.ts
+   sets data-theme on the root element). */
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="graphite"] {
+  color-scheme: dark;
+}

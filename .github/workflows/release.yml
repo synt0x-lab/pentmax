@@ -1,0 +1,227 @@
+# Release. Runs when the maintainer pushes a
+# tag vX.Y.Z or vX.Y.Z-rc.N on a commit of main; nobody else, and never an
+# assistant, starts it. It runs the whole CI for the tagged commit, then:
+#
+#   images   builds the three images, checks notices, version and Trivy,
+#            pushes them to ghcr.io, signs them by digest with cosign
+#            (keyless, Sigstore), attests their CycloneDX SBOMs and their
+#            SLSA build provenance;
+#   cli      builds pentmax-cli for six platforms and fetches the Pandoc
+#            source named by the renderer's source offer;
+#   publish  signs SHA256SUMS of every asset, attests the assets'
+#            provenance and creates the GitHub release with the changelog
+#            section as its notes.
+#
+# Third-party actions are pinned by commit SHA; every job's token has only
+# the permissions it needs; the release jobs run in the `release`
+# environment and use no cache written by other runs.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+  FORCE_COLOR: "1"
+  REGISTRY: ghcr.io/synt0x-lab
+  VERSION: ${{ github.ref_name }}
+
+jobs:
+  notes:
+    name: Tag and release notes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      prerelease: ${{ steps.notes.outputs.prerelease }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # main's history, to check where the tag points
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5" # as in .github/actions/setup (TestGoVersionsMatch)
+          cache: false
+      - name: The tag points to a commit of main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Semantic version and release notes from CHANGELOG.md
+        id: notes
+        run: |
+          mkdir -p bin/release
+          go run ./scripts/releasenotes -tag "$VERSION" -o bin/release/notes.md >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: bin/release/notes.md
+          retention-days: 7
+
+  ci:
+    name: CI
+    needs: [notes]
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      # Requested by the code-scanning job, which skips tags.
+      security-events: write
+
+  images:
+    name: Images, signatures, SBOMs, provenance
+    needs: [ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      id-token: write # keyless signing and attestations (Sigstore)
+      attestations: write # SLSA build provenance
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          web: "false"
+          cache: "false"
+      - name: Sign in to ghcr.io
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Build, check and push the images
+        run: task release:images VERSION="$VERSION" REVISION="$GITHUB_SHA" REGISTRY="$REGISTRY"
+      - name: Sign the images and attest their SBOMs (cosign, keyless)
+        run: task release:sign
+      - name: Verify the signatures and SBOM attestations
+        run: >-
+          task release:verify COSIGN_VERIFY_FLAGS="--certificate-identity=$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF
+          --certificate-oidc-issuer=https://token.actions.githubusercontent.com"
+      - name: Image digests
+        id: digests
+        run: |
+          while read -r name ref; do
+            echo "${name}=${ref#*@}" >> "$GITHUB_OUTPUT"
+          done < bin/release/images.txt
+      - name: Build provenance of pentmax
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/pentmax
+          subject-digest: ${{ steps.digests.outputs.pentmax }}
+          push-to-registry: true
+      - name: Build provenance of pentmax-renderer
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/pentmax-renderer
+          subject-digest: ${{ steps.digests.outputs.renderer }}
+          push-to-registry: true
+      - name: Build provenance of pentmax-caddy
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/pentmax-caddy
+          subject-digest: ${{ steps.digests.outputs.caddy }}
+          push-to-registry: true
+      - name: SBOMs and image list as release assets
+        run: |
+          task release:sboms VERSION="$VERSION"
+          cp bin/release/images.txt "bin/release/assets/images_${VERSION}.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-images
+          path: bin/release/assets/
+          retention-days: 7
+      - name: Sign out of ghcr.io
+        if: always()
+        run: docker logout ghcr.io
+
+  cli:
+    name: pentmax-cli and the Pandoc source
+    needs: [ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          web: "false"
+          cache: "false"
+      - run: task release:cli VERSION="$VERSION"
+      - run: task release:pandoc-source
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-cli
+          path: bin/release/assets/
+          retention-days: 7
+
+  publish:
+    name: Checksums, provenance and the GitHub release
+    needs: [notes, images, cli]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write # create the release
+      id-token: write # keyless signing and attestations (Sigstore)
+      attestations: write # SLSA build provenance of the assets
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          web: "false"
+          cache: "false"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-{images,cli}
+          path: bin/release/assets
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: bin/release
+      - name: SHA256SUMS of every asset, signed (cosign, keyless)
+        run: task release:checksums
+      - name: Verify the checksum signature
+        run: >-
+          go run github.com/sigstore/cosign/v3/cmd/cosign@v3.1.6 verify-blob
+          --bundle bin/release/assets/SHA256SUMS.sigstore.json
+          --certificate-identity="$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF"
+          --certificate-oidc-issuer=https://token.actions.githubusercontent.com
+          bin/release/assets/SHA256SUMS
+      - name: Build provenance of the assets
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: bin/release/assets/SHA256SUMS
+      - name: Create the GitHub release
+        run: |
+          prerelease=()
+          if [ "$PRERELEASE" = "true" ]; then prerelease=(--prerelease); fi
+          gh release create "$VERSION" --verify-tag --title "Pentmax $VERSION" \
+            --notes-file bin/release/notes.md "${prerelease[@]}" bin/release/assets/*
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.notes.outputs.prerelease }}

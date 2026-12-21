@@ -1,0 +1,53 @@
+# Shared CI setup: Go at the exact release of the images, Task and
+# golangci-lint at exact versions (verified by the Go checksum database),
+# optionally pnpm + Node.js and all dependencies.
+name: Setup
+description: Toolchain and dependencies for Pentmax CI jobs
+
+inputs:
+  web:
+    description: Also set up pnpm and Node.js and install all dependencies (task setup)
+    required: false
+    default: "true"
+  cache:
+    description: >-
+      Restore and save the Go and pnpm caches. The release workflow turns
+      them off: a cache written by another run must not feed a release
+      build (zizmor cache-poisoning).
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        # The exact release of go.mod's toolchain line and the Dockerfiles'
+        # golang image, not resolved by the runner: govulncheck judges the
+        # standard library by it (TestGoVersionsMatch keeps them equal).
+        go-version: "1.27.5"
+        cache: ${{ inputs.cache == 'true' }}
+        cache-dependency-path: |
+          go.sum
+          tools/go.sum
+
+    - name: Install Task and golangci-lint
+      shell: bash
+      run: |
+        # Exact versions; keep in sync with Taskfile.yml and README.md.
+        go install github.com/go-task/task/v3/cmd/task@v3.55.0
+        go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+    - if: inputs.web == 'true'
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - if: inputs.web == 'true'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+        cache: ${{ inputs.cache == 'true' && 'pnpm' || '' }}
+
+    - if: inputs.web == 'true'
+      name: Install dependencies
+      shell: bash
+      run: task setup

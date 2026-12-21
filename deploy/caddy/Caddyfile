@@ -1,0 +1,75 @@
+# Caddy configuration for Pentmax. Settings come from the
+# environment (deploy/.env, see deploy/README.md):
+#
+#   PENTMAX_SITE_ADDRESS     public host name, e.g. pentmax.example.com.
+#                            A public name gets a Let's Encrypt/ZeroSSL
+#                            certificate automatically; "localhost" or an IP
+#                            address gets a certificate from Caddy's internal
+#                            CA (browsers warn until its root is trusted).
+#   PENTMAX_INTERNAL_ALLOW   client IP ranges allowed to reach the internal
+#                            application (/, /api/internal/, health
+#                            endpoints). The client portal (/portal/,
+#                            /api/portal/) and static assets stay reachable
+#                            for everyone. Default: everyone.
+{
+	# No admin API: configuration changes require a restart, and nothing in
+	# the container can reconfigure the proxy.
+	admin off
+	# Never try to install the internal CA into a trust store (read-only,
+	# non-root container); operators copy it out instead.
+	skip_install_trust
+	log default {
+		output stdout
+		format json
+	}
+	servers {
+		# Upstream timeouts are enforced by pentmax; these bound slow clients
+		# at the edge.
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+# Container health check (loopback only, plain HTTP), probed by the
+# `caddy healthcheck` subcommand of our build (main.go).
+http://127.0.0.1:2020 {
+	bind 127.0.0.1
+	respond /health 200
+	respond 404
+}
+
+{$PENTMAX_SITE_ADDRESS:localhost} {
+	# pentmax enforces server.max_body_bytes and, for file uploads,
+	# uploads.max_bytes; this is the outer bound (the largest upload limit
+	# pentmax accepts, 1 GiB).
+	request_body {
+		max_size 1GiB
+	}
+
+	header {
+		-Server
+		-Via
+	}
+
+	@denied {
+		not path /portal /portal/* /api/portal/* /assets/* /favicon.svg /robots.txt
+		not remote_ip {$PENTMAX_INTERNAL_ALLOW:0.0.0.0/0 ::/0}
+	}
+	handle @denied {
+		respond "Forbidden" 403
+	}
+
+	# Compress only content-hashed static assets: compressing dynamic
+	# responses that mix secrets with attacker-influenced data enables
+	# BREACH-style attacks.
+	handle /assets/* {
+		encode zstd gzip
+		reverse_proxy pentmax:8080
+	}
+
+	handle {
+		reverse_proxy pentmax:8080
+	}
+}

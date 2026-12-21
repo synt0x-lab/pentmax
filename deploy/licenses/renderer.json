@@ -1,0 +1,17 @@
+{
+  "components": [
+    {
+      "kind": "program",
+      "name": "Pandoc",
+      "version": "3.14",
+      "license": "GPL-2.0-or-later",
+      "source": "https://hackage.haskell.org/package/pandoc-3.14/pandoc-3.14.tar.gz (release asset pandoc-3.14.tar.gz; see SOURCE-OFFER.md)",
+      "reason": "The official static binary, run by pentmax-renderer as a separate process and never linked with Pentmax (aggregation, GPL-2.0 section 2). The source is offered as section 3(b) requires (SOURCE-OFFER.md). COPYING.md and COPYRIGHT are taken from the 3.14 tag of github.com/jgm/pandoc.",
+      "files": [
+        { "name": "COPYRIGHT", "path": "pandoc/COPYRIGHT", "sha256": "842e33ef01625e93f85bebb8bac83aa570186b7aa77a09971257cc29f8f60740" },
+        { "name": "COPYING.md", "path": "pandoc/COPYING.md", "sha256": "3ebfbf9235b049d384cdba5a66a1a3434bb544391e720b76faa8e1b3ee61a4e5" },
+        { "name": "SOURCE-OFFER.md", "path": "pandoc/SOURCE-OFFER.md", "sha256": "651bba6c2373a584e5a476df8962e974c4371d368e8d0e08fc0c147fbd69c7b4" }
+      ]
+    }
+  ]
+}

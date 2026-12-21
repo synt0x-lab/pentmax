@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in Pentmax does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thank you for the report. **Never paste client data**: no client,
+        engagement, finding, host or person names, no report content, no
+        credentials or keys. Replace them with placeholders, in logs too.
+        A security vulnerability belongs in a private report instead
+        (SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `pentmax version`, or the About page.
+      placeholder: pentmax v0.1.0 (commit …)
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options:
+        - Release images with the bundled Compose stack
+        - Images built from source with the bundled Compose stack
+        - Something else (describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: With placeholder data, as few steps as possible.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: >-
+        The relevant lines of `docker compose logs pentmax` (or the
+        service concerned) around the request ID. Remove client data
+        first.
+      render: text
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: This report contains no client data, credentials or keys.
+          required: true
+        - label: This is not a security vulnerability (those go to a private report).
+          required: true

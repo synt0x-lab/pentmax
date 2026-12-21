@@ -1,0 +1,8 @@
+{
+  // Internal application (/). May use src/shared, never src/portal.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["vite/client"]
+  },
+  "include": ["src/internal", "src/shared"]
+}

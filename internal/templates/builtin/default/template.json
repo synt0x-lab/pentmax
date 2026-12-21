@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "default",
+  "title": "Pentmax default report",
+  "description": "The report template shipped with pentmax: cover, summary, scope, testing windows, authorizations and findings with evidence.",
+  "data_schema": 1
+}

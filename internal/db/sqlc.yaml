@@ -1,0 +1,229 @@
+# sqlc configuration. Generate with `task gen:sql`; `task lint`
+# fails when the generated code in store/ is out of date.
+version: "2"
+sql:
+  - engine: mysql
+    # sqlc reads the goose migrations and ignores their Down sections.
+    schema: migrations
+    queries: queries
+    strict_function_checks: true
+    gen:
+      go:
+        package: store
+        out: store
+        sql_package: database/sql
+        emit_empty_slices: true
+        emit_exported_queries: false
+        overrides:
+          # Every column named "id" is a UUIDv7 primary key.
+          - column: "*.id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # The optional portal account of a contact.
+          - column: "client_contacts.user_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          # Portal invitations.
+          - column: "portal_invitations.contact_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "questionnaire_templates.created_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "questionnaires.template_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "questionnaires.sent_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "questionnaires.submitted_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "questionnaires.converted_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "vault_entries.created_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # Tool imports.
+          - column: "tool_imports.created_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # Checklists. A run's template is cleared when the
+          # template is deleted; an item has no updater until it is changed.
+          # Built-in templates have no creator or updater.
+          - column: "checklist_templates.created_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "checklist_templates.updated_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "checklist_templates.content_sha256"
+            go_type:
+              type: "[]byte"
+          - column: "checklist_runs.template_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "checklist_runs.created_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "checklist_items.run_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "checklist_items.updated_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "checklist_item_findings.item_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "checklist_item_findings.finding_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "vault_entries.updated_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "vault_entries.last_revealed_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          # Report delivery. published_by is read through LEFT JOINs
+          # as well, hence NullID.
+          - column: "report_publications.report_version_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "report_publications.published_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "report_publications.withdrawn_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "report_downloads.report_version_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # Remediation status.
+          - column: "report_version_findings.report_version_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "report_version_findings.finding_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "finding_remediation_events.finding_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "finding_remediation_events.actor_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # Retests.
+          - column: "retests.requested_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "retests.started_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "retests.closed_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "retest_findings.retest_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "retest_findings.finding_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "retest_findings.tested_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "retest_evidence.retest_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "retest_evidence.finding_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "retest_evidence.created_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "attachments.retest_evidence_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "engagement_timeline.retest_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "portal_invitations.created_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # A tombstone's client may be deleted.
+          - column: "engagements.client_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "engagements.purged_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          # Set exactly for tombstones.
+          - column: "engagements.purge_report"
+            go_type:
+              type: "[]byte"
+          - column: "engagement_timeline.actor_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # Set for finding_scope events; cleared when the finding goes.
+          - column: "engagement_timeline.finding_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "finding_assets.finding_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "findings.created_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "findings.updated_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # The finding library. A finding's template is cleared
+          # when the template is deleted.
+          - column: "findings.template_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          # Status and review: set while submitted or final.
+          - column: "findings.submitted_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "findings.finalized_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "finding_editors.finding_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "finding_comments.finding_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "finding_comments.author_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # Organization settings: NULL until an admin changes them.
+          - column: "organization_settings.updated_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "finding_template_translations.template_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "finding_templates.created_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "finding_templates.updated_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "finding_template_translations.updated_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # References to users and clients are UUIDv7 as well.
+          - column: "*.user_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "*.client_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "*.engagement_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "*.owner_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "attachments.uploaded_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # Set for documents of a testing authorization only.
+          - column: "attachments.authorization_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          # Set for the files of evidence only.
+          - column: "attachments.evidence_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "evidence.finding_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "evidence.created_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "testing_authorizations.recorded_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # Report templates; built-in versions have no uploader.
+          - column: "report_template_versions.template_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "report_template_versions.uploaded_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          # Report versions and summaries. The PDF and the
+          # finalization are set later; a timeline event names a version
+          # only for report_final.
+          - column: "report_summaries.updated_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "report_versions.template_version_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "report_versions.requested_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "report_versions.job_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          - column: "report_versions.attachment_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "report_versions.finalized_by"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          # Set for retest reports only.
+          - column: "report_versions.retest_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "report_versions.original_report_version_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "report_versions.pdf_sha256"
+            go_type:
+              type: "[]byte"
+          - column: "report_versions.data_sha256"
+            go_type:
+              type: "[]byte"
+          # The DOCX of a version.
+          - column: "report_versions.docx_attachment_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "report_versions.docx_sha256"
+            go_type:
+              type: "[]byte"
+          - column: "engagement_timeline.report_version_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          # The job queue: a job's result is NULL until it
+          # succeeds; json.RawMessage cannot scan NULL, []byte can.
+          - column: "jobs.result"
+            go_type:
+              type: "[]byte"
+          # Optional user references of the audit log (no foreign keys).
+          - column: "audit_events.actor_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID
+          - column: "audit_events.target_id"
+            go_type: github.com/synt0x-lab/pentmax/internal/id.NullID

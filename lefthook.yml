@@ -1,0 +1,21 @@
+# Git hooks managed by lefthook (pinned in tools/go.mod).
+# Install once per clone with `task hooks:install`.
+pre-commit:
+  parallel: true
+  jobs:
+    - name: gitleaks (staged changes)
+      run: go tool -modfile=tools/go.mod gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml
+
+    - name: gofumpt/goimports check
+      glob: "*.go"
+      run: golangci-lint fmt --diff {staged_files}
+
+    - name: eslint (staged web files)
+      root: "web/"
+      glob: "*.{ts,tsx,js}"
+      run: pnpm exec eslint --max-warnings=0 {staged_files}
+
+pre-push:
+  jobs:
+    - name: full lint and test
+      run: task lint test

@@ -1,0 +1,65 @@
+# Local notes, not part of the repository
+forblog/
+
+# Build output
+/bin/
+# The SPA build is embedded into the binary; the placeholder keeps
+# `go build` working without a frontend build (web/embed.go).
+/web/dist/*
+!/web/dist/.gitkeep
+# Bundled npm packages recorded by the Vite build for the notices.
+/web/build/
+*.exe
+*.test
+*.out
+*.prof
+*.tsbuildinfo
+*.log
+
+# Test and coverage artefacts
+coverage/
+/web/coverage/
+/web/playwright-report/
+/web/test-results/
+*.coverprofile
+coverage.html
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Task runner cache
+.task/
+
+# Pinned tool binaries downloaded by scripts/toolfetch
+.tools/
+
+# Local environment and secrets — never commit
+.env
+.env.*
+!.env.example
+# Keys and certificates anywhere. A test fixture that needs one gets an
+# explicit exception (!path/to/fixture.pem) in this file.
+*.pem
+*.key
+secrets/
+.secrets/
+# Archives and identities of `pentmax backup` through Compose (deploy/backups,
+# deploy/restore)
+/deploy/backups/
+/deploy/restore/
+# Local file storage of `task run` (encrypted engagement files)
+/.data/
+
+# Editors and OS
+.idea/
+# Claude Code's personal settings (shared settings would go in
+# .claude/settings.json)
+.claude/settings.local.json
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db
+# Installation-specific pentmax settings for the Compose stack (deploy/pentmax.env.example)
+/deploy/pentmax.env

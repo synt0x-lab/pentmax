@@ -1,0 +1,24 @@
+# oapi-codegen configuration for the client of pentmax-cli: the
+# operations of the internal API that accept a personal API token
+# (x-token-scope), with their models only. Generate with
+# `task gen:go-api`; `task lint` fails on drift, and
+# TestClientCoversTokenOperations (cmd/pentmax-cli) fails when this list
+# and the contract's token operations differ.
+package: internalclient
+generate:
+  models: true
+  client: true
+output-options:
+  # Document trees as raw JSON: no server Markdown code in the CLI.
+  overlay:
+    path: api/internalclient.overlay.yaml
+  include-operation-ids:
+    - listEngagements
+    - getEngagement
+    - listScopeItems
+    - listFindings
+    - getFinding
+    - createFinding
+    - updateFinding
+    - listEvidence
+    - uploadEvidence

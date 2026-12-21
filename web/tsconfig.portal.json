@@ -1,0 +1,11 @@
+{
+  // Client portal (/portal/, internet-facing). May use src/shared,
+  // never src/internal. The boundary is enforced by ESLint
+  // (no-restricted-imports) and, on the built bundle, by web/build_test.go;
+  // a separate project keeps the router type registrations apart.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["vite/client"]
+  },
+  "include": ["src/portal", "src/shared"]
+}

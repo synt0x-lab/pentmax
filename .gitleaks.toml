@@ -1,0 +1,27 @@
+# gitleaks configuration: default ruleset plus path exclusions for generated
+# and third-party content. Never allowlist a real secret here — rotate it.
+title = "pentmax gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Third-party, generated and build output (not authored in this repo)"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)\.pnpm-store/''',
+  '''(^|/)dist/''',
+  '''(^|/)coverage/''',
+  '''(^|/)bin/''',
+  '''(^|/)\.task/''',
+  '''(^|/)\.tools/''',
+  '''(^|/)\.git/''',
+  '''^pnpm-lock\.yaml$''',
+  '''(^|/)go\.sum$''',
+]
+
+[[rules]]
+id = "pentmax-api-token"
+description = "pentmax personal API token: revoke it on the Security page, then remove it"
+regex = '''\bpmx_[A-Za-z0-9_-]{43}(?:[^A-Za-z0-9_-]|$)'''
+keywords = ["pmx_"]

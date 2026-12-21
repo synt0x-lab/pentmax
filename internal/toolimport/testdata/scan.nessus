@@ -1,0 +1,59 @@
+<?xml version="1.0" ?>
+<!-- Synthetic sample written for pentmax tests; not output of a real scan. -->
+<NessusClientData_v2>
+<Policy><policyName>Basic Network Scan</policyName>
+<Preferences><ServerPreferences><preference><name>login_password</name><value>never-read</value></preference></ServerPreferences></Preferences>
+</Policy>
+<Report name="Test scan" xmlns:cm="http://www.nessus.org/cm">
+<ReportHost name="192.0.2.20"><HostProperties>
+<tag name="HOST_END">Fri Nov 27 10:00:00 2026</tag>
+<tag name="host-ip">192.0.2.20</tag>
+<tag name="host-fqdn">db.example.test</tag>
+</HostProperties>
+<ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="19506" pluginName="Nessus Scan Information" pluginFamily="Settings">
+<description>This plugin displays information about the Nessus scan.</description>
+<risk_factor>None</risk_factor>
+<plugin_output>Information about this scan :
+
+Nessus version : 10.9.0
+Scan type : Normal</plugin_output>
+</ReportItem>
+<ReportItem port="443" svc_name="www" protocol="tcp" severity="2" pluginID="51192" pluginName="SSL Certificate Cannot Be Trusted" pluginFamily="General">
+<synopsis>The SSL certificate for this service cannot be trusted.</synopsis>
+<description>The server's X.509 certificate cannot be trusted. This situation can occur in three different ways:
+
+  - First, the top of the certificate chain is not a recognized certificate authority.
+  - Second, the certificate chain contains a certificate that is not valid.
+
+If the remote host is a public host in production, this nullifies the use of SSL.</description>
+<solution>Purchase or generate a proper SSL certificate for this service.</solution>
+<see_also>https://www.itu.int/rec/T-REC-X.509/en
+https://en.wikipedia.org/wiki/X.509</see_also>
+<cvss3_vector>CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N</cvss3_vector>
+<risk_factor>Medium</risk_factor>
+<plugin_output>The following certificate was at the top of the certificate
+chain sent by the remote host, but it is signed by an unknown
+certificate authority :
+
+|-Subject : CN=db.example.test
+|-Issuer  : CN=db.example.test</plugin_output>
+</ReportItem>
+<ReportItem port="22" svc_name="ssh" protocol="tcp" severity="3" pluginID="187315" pluginName="SSH Terrapin Prefix Truncation Weakness (CVE-2023-48795)" pluginFamily="Misc.">
+<synopsis>The remote SSH server is vulnerable to a mitm prefix truncation attack.</synopsis>
+<description>The remote SSH server is vulnerable to a man-in-the-middle prefix truncation weakness known as *Terrapin*.</description>
+<solution>Contact the vendor for an update with the strict key exchange countermeasures.</solution>
+<cve>CVE-2023-48795</cve>
+<cvss3_vector>CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:H/A:N</cvss3_vector>
+<plugin_output>Supports following ChaCha20-Poly1305 Client to Server algorithm : chacha20-poly1305@openssh.com</plugin_output>
+</ReportItem>
+</ReportHost>
+<ReportHost name="192.0.2.21"><HostProperties>
+<tag name="host-ip">192.0.2.21</tag>
+</HostProperties>
+<ReportItem port="443" svc_name="www" protocol="tcp" severity="2" pluginID="51192" pluginName="SSL Certificate Cannot Be Trusted" pluginFamily="General">
+<synopsis>The SSL certificate for this service cannot be trusted.</synopsis>
+<plugin_output>Second host output.</plugin_output>
+</ReportItem>
+</ReportHost>
+</Report>
+</NessusClientData_v2>
