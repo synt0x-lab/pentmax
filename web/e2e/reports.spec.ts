@@ -59,6 +59,7 @@ test("a report version renders, downloads and is finalized", async ({ page, brow
     const finalOnly = form.getByRole("checkbox", { name: /Only final findings/ });
     await expect(finalOnly).toBeChecked();
     await finalOnly.uncheck();
+    await form.getByRole("checkbox", { name: /Show the CWE/ }).check();
     await form.getByRole("button", { name: "Make report version" }).click();
     await expect(report.getByRole("status").filter({ hasText: "Version 1" })).toHaveText("Version 1 is being rendered.");
     const v1 = report.getByRole("listitem", { name: "Report version 1" });
@@ -66,6 +67,7 @@ test("a report version renders, downloads and is finalized", async ({ page, brow
     await expect(download).toBeVisible({ timeout: 120_000 });
     await expect(v1.getByText("Ready")).toBeVisible();
     await expect(v1).toContainText("1 finding");
+    await expect(v1).toContainText("with CWE");
 
     // The PDF is an attachment whose hash the page shows.
     const res = await page.request.get((await download.getAttribute("href")) ?? "");

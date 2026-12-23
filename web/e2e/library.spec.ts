@@ -43,11 +43,14 @@ test("templates are copied into findings, flagged when untranslated, and never c
   await form.getByRole("radio", { name: "No CVSS score" }).check();
   await form.getByLabel("Severity").selectOption("medium");
   await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Search the CWE List").fill("open redirect");
+  await form.getByRole("button", { name: /^CWE-601 / }).click();
   await form.getByRole("textbox", { name: "Description" }).fill(`The parameter accepts any URL. ${payload}`);
   await form.getByRole("button", { name: "Add template" }).click();
   await expect(library.getByRole("status")).toHaveText(`The template “${title}” was added.`);
   const article = library.getByRole("article", { name: title });
   await expect(article.getByLabel("Description")).toContainText(payload);
+  await expect(article.getByRole("region", { name: "Severity and CWE" })).toContainText("CWE-601 URL Redirection");
   await expect(article.locator("img, script")).toHaveCount(0);
   // German is configured but not yet translated; pentesters cannot delete.
   await expect(article.getByRole("button", { name: "German (de)" })).toBeVisible();
@@ -63,6 +66,7 @@ test("templates are copied into findings, flagged when untranslated, and never c
   await expect(findings.getByRole("status")).toContainText("translate it");
   const copy = findings.getByRole("article", { name: title });
   await expect(copy).toContainText("Needs translation");
+  await expect(copy.getByRole("region", { name: "CWE" })).toContainText("CWE-601");
   await expect(copy).toContainText("from library template version 1 (en)");
 
   // The template changes; the finding does not.

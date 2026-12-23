@@ -445,7 +445,7 @@ func TestBuiltinTemplates(t *testing.T) {
 		wants := map[string][]string{
 			report.KindReport: append([]string{
 				"Sample web application test", "Example Corp", "SQL injection in the login form",
-				"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", `Rated by hand: // #panic("no") $x$`, `#{1+1} <b>x</b>`,
+				"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "CWE-89: Improper Neutralization", `Rated by hand: // #panic("no") $x$`, `#{1+1} <b>x</b>`,
 				"Jordan Lee, CISO of Example Corp",
 				// The written management summary.
 				`Summary markup stays text: #eval("2+2") $y$ <i>z</i>`,
@@ -514,6 +514,11 @@ func TestDefaultTemplate(t *testing.T) {
 			s.Data.Options.IncludeAuthorizations = appendix
 			if !appendix {
 				s.Data.Authorizations = nil
+				// Nor the CWEs, which are an option as well.
+				s.Data.Options.IncludeCWE = false
+				for i := range s.Data.Findings {
+					s.Data.Findings[i].CWE = nil
+				}
 			}
 			pdf := renderSample(t, files, s)
 			info, err := pdftext.Info(pdf)
@@ -551,6 +556,9 @@ func TestDefaultTemplate(t *testing.T) {
 			}
 			if strings.Contains(text, "Jordan Lee") != appendix {
 				t.Errorf("appendix %v, but the authorization record shown = %v", appendix, !appendix)
+			}
+			if strings.Contains(text, "CWE-614") != appendix {
+				t.Errorf("CWE in the data %v, but shown = %v", appendix, !appendix)
 			}
 		})
 	}

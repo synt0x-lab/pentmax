@@ -11,6 +11,54 @@ The release workflow publishes the section of a tag as its release notes:
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+### Added
+
+- **CWE on findings and library templates.** An optional entry of the
+  MITRE CWE List 5.0, which is built in: the picker finds it by number,
+  name or usual name (XSS, path traversal). Numbers outside the list are
+  refused; deprecated entries, categories, views and entries MITRE
+  prohibits or discourages for mapping are accepted with a visible
+  warning. Copies from the library, and templates saved from a finding,
+  take the CWE over.
+- A report version can show the CWE of its findings in the PDF and the
+  DOCX. The option is off by default. Report data has two new fields,
+  `options.include_cwe` and `cwe` of a finding; its schema stays at
+  version 1, and templates of your own keep working unchanged.
+- API: `GET /api/internal/cwe` lists the entries; findings and templates
+  have `cwe`. An update without it keeps the stored value, so existing
+  clients do not clear it.
+- **Import from Vulnatrix.** Administrators can import the signed releases
+  of [Vulnatrix](https://github.com/synt0x-lab/vulnatrix), an open library
+  of CWE-bound finding texts, into the finding library. A preview shows what
+  would change; new findings need a severity from you. A later release
+  updates the templates, but not those whose English text or CWE you
+  changed: these are overwritten only one by one. Translations are kept and
+  marked when the English text changed, and withdrawn findings are marked
+  with the reason. Pentmax checks the checksums and shows the cosign command
+  for the signature. See `docs/vulnatrix.md`.
+- Templates from Vulnatrix, and findings created from them, show their
+  origin and an internal note (the reason for the CWE, related entries, the
+  CVSS vector of a typical case). Neither is ever in a report or on the
+  portal.
+- API: `POST /api/internal/library/vulnatrix/preview` and `…/import`
+  (administrators only), `vulnatrix` on templates and findings,
+  `source_changed` on template translations.
+- **SARIF export.** The findings of an engagement as a SARIF 2.1.0 file, to
+  hand them to other tools: in the browser, with `pentmax-cli findings export`
+  and at `GET /api/internal/engagements/{id}/sarif` (read tokens too). Final
+  findings only unless you ask for the others. The file holds client data but
+  no evidence, comments, internal notes or names of users; the remediation
+  status is a property and a tag. A severity set by hand is not outranked by
+  the CVSS score in the receiving tool. Every export is audited as `finding.export`.
+  Tried with DefectDojo 3.6.200; see `docs/sarif.md` for what it reads.
+- Before a finding is made from a template that Vulnatrix withdrew, or from a
+  translation older than its original, Pentmax warns and names the reason and
+  the successor.
+- `pentmax-cli findings create` and `update` take `-cwe 79` or
+  `-cwe CWE-79`; an empty value removes it.
+
 ## [0.2.0] - 2026-12-21
 
 ### Changed
@@ -98,6 +146,7 @@ client portal, remediation and retests.
 - DOCX reports are checked with LibreOffice in CI and end with a
   paragraph as Word writes them.
 
-[Unreleased]: https://github.com/synt0x-lab/pentmax/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/synt0x-lab/pentmax/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/synt0x-lab/pentmax/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/synt0x-lab/pentmax/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/synt0x-lab/pentmax/releases/tag/v0.1.0

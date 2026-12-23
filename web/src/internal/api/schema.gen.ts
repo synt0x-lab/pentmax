@@ -1474,6 +1474,26 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/cwe": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * The CWE entries that templates and findings may name
+         * @description Every entry of the pinned MITRE CWE List, ordered by number, for the picker. Entries with `warnings` can be used, but MITRE advises against mapping to them.
+         */
+        readonly get: operations["listCWE"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/report-locales": {
         readonly parameters: {
             readonly query?: never;
@@ -1556,6 +1576,94 @@ export interface paths {
         readonly post?: never;
         /** Delete the translation of a template in a locale (admins and pentesters) */
         readonly delete: operations["deleteTemplateTranslation"];
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/library/templates/{templateId}/translations/{locale}/source-changed": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly templateId: components["parameters"]["TemplateID"];
+                /** @description A canonical BCP 47 tag such as `en`, `de` or `pt-BR`. */
+                readonly locale: components["parameters"]["Locale"];
+            };
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post?: never;
+        /**
+         * Record that a translation matches the changed original again (admins and pentesters)
+         * @description Clears the mark that an import of a changed `en` text left on the translation. The template gets a new version unless there was no mark.
+         */
+        readonly delete: operations["clearTranslationSourceChanged"];
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/library/vulnatrix/preview": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Say what importing a Vulnatrix release would do (admins only)
+         * @description Checks the files of the release against its `SHA256SUMS` and its own schema and compares every finding with the library. Nothing is stored: the import sends the files again. The body may be larger than `server.max_body_bytes`, up to 6.5 MiB.
+         */
+        readonly post: operations["previewVulnatrix"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/library/vulnatrix/import": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Import chosen findings of a Vulnatrix release (admins only)
+         * @description Applies every decision or, if one does not hold, none. A template whose text or CWE was changed here is written only by an `overwrite` of this very template. Templates that already have the content of a newer release are moved on to that release without a decision.
+         */
+        readonly post: operations["importVulnatrix"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/engagements/{id}/sarif": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["parameters"]["EngagementID"];
+            };
+            readonly cookie?: never;
+        };
+        /**
+         * Export the findings as a SARIF 2.1.0 file (admins and the engagement's team)
+         * @description A file to exchange findings with other tools. It holds client data: the text of the findings and the names of the affected assets. It never holds evidence, comments, internal notes, or the names of users, the client or the engagement; where a text shows evidence it says "(evidence 3, not included in this file)". Findings of every remediation status are in the file, with the status as the property `remediationStatus` of the result. The same state exported by the same version gives the same bytes.
+         *
+         *     Always a download (`Content-Disposition: attachment`, named `findings-<engagement id>.sarif`) with its SHA-256 in `Repr-Digest` (RFC 9530). Every export is audited as `finding.export` before the first byte.
+         */
+        readonly get: operations["exportFindingsSarif"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
         readonly patch?: never;
@@ -3455,13 +3563,18 @@ export interface components {
             /** @description Leave out the findings that are not final. Absent: true for a report, so that a version for the client holds no drafts; false for a retest report. */
             readonly final_findings_only?: boolean;
             /**
+             * @description Show the CWE of each finding (it enters the report data only then). Must stay false for a retest report.
+             * @default false
+             */
+            readonly include_cwe: boolean;
+            /**
              * @description Render a DOCX too, from the same report data, in the same job. It needs a renderer with Pandoc; the version fails with `unsupported` otherwise.
              * @default false
              */
             readonly docx: boolean;
             readonly retest?: components["schemas"]["ReportRetestRequest"];
         };
-        /** @description Asks for a retest report instead of a report: the results of a completed round, referring to a final report version that contains every finding of the round. The template must read retest data, and both options must stay false. */
+        /** @description Asks for a retest report instead of a report: the results of a completed round, referring to a final report version that contains every finding of the round. The template must read retest data, and the options above must stay false. */
         readonly ReportRetestRequest: {
             /** Format: uuid */
             readonly retest_id: string;
@@ -3493,6 +3606,7 @@ export interface components {
             readonly locale: string;
             readonly include_authorizations: boolean;
             readonly final_findings_only: boolean;
+            readonly include_cwe: boolean;
             /** @description Whether the version was asked for with a DOCX. */
             readonly docx: boolean;
             /**
@@ -3626,6 +3740,26 @@ export interface components {
             readonly value: string;
             readonly ports?: string;
         };
+        /** @description An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty. */
+        readonly CWE: {
+            readonly id: number;
+            readonly name: string;
+            readonly warnings: readonly ("deprecated" | "category" | "view" | "prohibited" | "discouraged" | "unknown")[];
+        };
+        readonly CWEList: {
+            /** @description The version of the pinned CWE List. */
+            readonly version: string;
+            readonly items: readonly components["schemas"]["CWEListItem"][];
+        };
+        /** @description A CWE with its other names, for the picker. */
+        readonly CWEListItem: {
+            readonly id: number;
+            readonly name: string;
+            /** @description Other names, such as XSS for CWE-79; absent without any. */
+            readonly terms?: readonly string[];
+            /** @description As in CWE. */
+            readonly warnings: readonly ("deprecated" | "category" | "view" | "prohibited" | "discouraged" | "unknown")[];
+        };
         /**
          * @description A finding with its affected assets. The four Markdown fields hold at most 30,000 characters each; line breaks are stored as LF, leading blank lines and trailing white space are removed, the indentation of the first line is kept. Assets outside the scope raise warnings that must be acknowledged exactly, with a reason.
          *
@@ -3638,6 +3772,8 @@ export interface components {
             readonly cvss?: string;
             /** @description Why the severity overrides the CVSS rating; plain text, only for an override. */
             readonly severity_reason?: string;
+            /** @description The number of the finding's CWE (79 for CWE-79), refused with `unknown_cwe` when the pinned list does not have it. `0` is none. Absent: none for a new finding; an update keeps the stored one, so that a client that does not know the field cannot clear it. */
+            readonly cwe?: number;
             readonly description?: string;
             readonly impact?: string;
             readonly recommendation?: string;
@@ -4058,6 +4194,7 @@ export interface components {
             readonly severity: components["schemas"]["Severity"];
             readonly severity_source: components["schemas"]["SeveritySource"];
             readonly cvss?: components["schemas"]["CVSSScore"];
+            readonly cwe?: components["schemas"]["CWE"];
             readonly asset_count: number;
             /** @description Copied from a template without a translation in the engagement's locale, not yet marked translated. */
             readonly translation_needed: boolean;
@@ -4091,6 +4228,7 @@ export interface components {
             /** @description Why an override differs from the CVSS rating; empty otherwise. */
             readonly severity_reason: string;
             readonly cvss?: components["schemas"]["CVSSScore"];
+            readonly cwe?: components["schemas"]["CWE"];
             readonly asset_count: number;
             /** @description Copied from a template without a translation in the engagement's locale, not yet marked translated. */
             readonly translation_needed: boolean;
@@ -4120,6 +4258,7 @@ export interface components {
             readonly updated_by: components["schemas"]["UserRef"];
             /** @description The tool issue the finding was imported from, e.g. `nessus:19506`; absent for a finding that was not imported. */
             readonly import_key?: string;
+            readonly vulnatrix?: components["schemas"]["FindingVulnatrix"];
         };
         /** @description The library template a finding was copied from. `id` is absent once the template was deleted. */
         readonly TemplateCopy: {
@@ -4155,11 +4294,144 @@ export interface components {
             readonly severity: components["schemas"]["Severity"];
             readonly severity_source: components["schemas"]["SeveritySource"];
             readonly cvss?: components["schemas"]["CVSSScore"];
+            readonly cwe?: components["schemas"]["CWE"];
+            /** @description The Vulnatrix finding the template was imported from; absent for one that was not. */
+            readonly vulnatrix_id?: string;
+            /** @description Vulnatrix withdrew the finding; absent otherwise. */
+            readonly retired?: boolean;
             readonly version: number;
             /** Format: date-time */
             readonly created_at: string;
             /** Format: date-time */
             readonly updated_at: string;
+        };
+        /** @description The internal note of an imported template: what Vulnatrix says to its users. Never part of a report or of the portal, and not a rating. */
+        readonly VulnatrixNote: {
+            /** @description The primary CWE of the release, whatever the template has now. */
+            readonly cwe: number;
+            /** @description The pinned CWE List does not have `cwe`, so the template was imported without one. */
+            readonly cwe_unknown: boolean;
+            /** @description Why `cwe` was chosen; empty when it needs no reason. */
+            readonly cwe_rationale: string;
+            readonly cwe_related: readonly number[];
+            /** @description The CVSS 4.0 vector of a typical case. The severity depends on the environment. */
+            readonly typical_cvss?: {
+                readonly vector: string;
+                readonly rationale: string;
+            };
+        };
+        /** @description Why Vulnatrix withdrew a finding. */
+        readonly VulnatrixRetired: {
+            /** @description The release that withdrew it. */
+            readonly since: string;
+            readonly reason: string;
+            /** @description The Vulnatrix ID of the finding to use instead. */
+            readonly replaced_by?: string;
+        };
+        /** @description Where an imported template comes from. */
+        readonly TemplateVulnatrix: {
+            readonly id: string;
+            /** @description The newest release the template was brought in line with. */
+            readonly version: string;
+            readonly note: components["schemas"]["VulnatrixNote"];
+            /** @description The `en` text or the CWE was changed here since the import. A later import leaves the template alone unless it is told to overwrite it. */
+            readonly local_edit: boolean;
+            readonly retired?: components["schemas"]["VulnatrixRetired"];
+        };
+        /** @description The Vulnatrix origin of the template a finding was copied from, at that time. Internal: never part of a report or of the portal. */
+        readonly FindingVulnatrix: {
+            readonly id: string;
+            readonly version: string;
+            readonly note: components["schemas"]["VulnatrixNote"];
+        };
+        /** @description The files of a Vulnatrix release, unchanged. */
+        readonly VulnatrixFiles: {
+            /**
+             * Format: byte
+             * @description `vulnatrix.json`, at most 4 MiB.
+             */
+            readonly dataset: string;
+            /**
+             * Format: byte
+             * @description `vulnatrix.schema.json` of the same release, at most 128 KiB.
+             */
+            readonly schema: string;
+            /**
+             * Format: byte
+             * @description `SHA256SUMS`, at most 64 KiB. It must list the other two.
+             */
+            readonly checksums: string;
+        };
+        readonly VulnatrixText: {
+            readonly title: string;
+            /** @description Markdown source, like the fields below. */
+            readonly description: string;
+            readonly impact: string;
+            readonly recommendation: string;
+            readonly references: string;
+        };
+        readonly VulnatrixPreview: {
+            /** @description The version of the release. */
+            readonly version: string;
+            /** @description The CWE List the release was checked against. */
+            readonly cwe_version: string;
+            /** @description The CWE List of this Pentmax version. */
+            readonly pinned_cwe_version: string;
+            /** @description SHA-256 of the uploaded `SHA256SUMS`, to compare with the file whose signature was checked. */
+            readonly checksums_sha256: string;
+            /** @description The command that checks the signature of `SHA256SUMS`. The checksums alone do not show that a release is genuine. */
+            readonly verify_command: string;
+            readonly items: readonly components["schemas"]["VulnatrixItem"][];
+        };
+        readonly VulnatrixItem: {
+            readonly id: string;
+            /**
+             * @description `new` can be created, `changed` updated, `local_edit` (the text or the CWE was changed here) overwritten, `retire` marked as withdrawn. The others cannot be chosen: `unchanged`, `older` (the template comes from a newer release), `retired` (withdrawn, no template) and `not_approved` (not reviewed by Vulnatrix).
+             * @enum {string}
+             */
+            readonly status: "new" | "changed" | "local_edit" | "retire" | "unchanged" | "older" | "retired" | "not_approved";
+            readonly text: components["schemas"]["VulnatrixText"];
+            readonly cwe?: components["schemas"]["CWE"];
+            readonly note: components["schemas"]["VulnatrixNote"];
+            readonly retired?: components["schemas"]["VulnatrixRetired"];
+            /** @description What the release has differently from the template. */
+            readonly changes: readonly ("title" | "description" | "impact" | "recommendation" | "references" | "cwe" | "internal_note" | "retired")[];
+            /** @description The text or the CWE of the release differs from what was imported before. */
+            readonly source_changed: boolean;
+            readonly template?: components["schemas"]["VulnatrixItemTemplate"];
+        };
+        /** @description The template of a finding as it is now, with its `en` text. */
+        readonly VulnatrixItemTemplate: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly version: number;
+            readonly release: string;
+            readonly severity: components["schemas"]["Severity"];
+            readonly text: components["schemas"]["VulnatrixText"];
+            readonly cwe?: components["schemas"]["CWE"];
+        };
+        readonly VulnatrixDecision: {
+            readonly id: string;
+            /** @enum {string} */
+            readonly action: "create" | "update" | "overwrite" | "retire";
+            /** @description The version of the template in the preview; absent for `create`. */
+            readonly template_version?: number;
+            /** @description Required for `create`, refused otherwise: Vulnatrix gives no severity, and a template keeps its own. */
+            readonly severity?: string;
+        };
+        readonly VulnatrixImportRequest: {
+            readonly files: components["schemas"]["VulnatrixFiles"];
+            /** @description The admin checked the signature of `SHA256SUMS`. Recorded in the audit log, not required. */
+            readonly signature_confirmed: boolean;
+            readonly items: readonly components["schemas"]["VulnatrixDecision"][];
+        };
+        readonly VulnatrixImported: {
+            readonly created: number;
+            readonly updated: number;
+            readonly overwritten: number;
+            readonly retired: number;
+            /** @description Templates that already had the content and were only moved on to the newer release. */
+            readonly confirmed: number;
         };
         readonly Template: {
             /** Format: uuid */
@@ -4171,6 +4443,7 @@ export interface components {
             readonly severity_source: components["schemas"]["SeveritySource"];
             readonly severity_reason: string;
             readonly cvss?: components["schemas"]["CVSSScore"];
+            readonly cwe?: components["schemas"]["CWE"];
             readonly version: number;
             /** Format: date-time */
             readonly created_at: string;
@@ -4180,6 +4453,7 @@ export interface components {
             readonly translations: readonly components["schemas"]["TemplateTranslation"][];
             readonly created_by: components["schemas"]["UserRef"];
             readonly updated_by: components["schemas"]["UserRef"];
+            readonly vulnatrix?: components["schemas"]["TemplateVulnatrix"];
         };
         readonly TemplateTranslation: {
             readonly locale: string;
@@ -4190,15 +4464,19 @@ export interface components {
             readonly recommendation: string;
             readonly references: string;
             readonly docs: components["schemas"]["FindingDocs"];
+            /** @description An import changed the `en` text after this translation was written. */
+            readonly source_changed: boolean;
             readonly updated_by: components["schemas"]["UserRef"];
             /** Format: date-time */
             readonly updated_at: string;
         };
-        /** @description The severity of a template, with the rules of `FindingInput`. */
+        /** @description The severity and CWE of a template, with the rules of `FindingInput`. */
         readonly TemplateSeverityInput: {
             readonly severity?: components["schemas"]["Severity"];
             readonly cvss?: string;
             readonly severity_reason?: string;
+            /** @description As in `FindingInput`: absent keeps the stored CWE, `0` clears it. */
+            readonly cwe?: number;
         };
         /** @description The text of a template in one locale, with the rules and limits of `FindingInput`. Markdown must not reference evidence. */
         readonly TranslationInput: {
@@ -4214,6 +4492,8 @@ export interface components {
             readonly severity?: components["schemas"]["Severity"];
             readonly cvss?: string;
             readonly severity_reason?: string;
+            /** @description As in `FindingInput`; absent or `0` is none. */
+            readonly cwe?: number;
             readonly title: string;
             readonly description?: string;
             readonly impact?: string;
@@ -4899,6 +5179,11 @@ export interface components {
             readonly reason?: string;
             /** @description The invalid lines of a CSV import (code `invalid_rows`). */
             readonly rows?: readonly components["schemas"]["RowError"][];
+            /** @description The place in a refused file of a Vulnatrix release, or its findings that cannot be imported (codes `release_invalid`, `decisions_invalid`, `import_stale`). */
+            readonly fields?: readonly {
+                readonly field: string;
+                readonly reason: string;
+            }[];
             /** @description The warnings a transition or a finding's assets raise now, sorted (code `preconditions_unmet`). */
             readonly warnings?: readonly string[];
             /**
@@ -5489,6 +5774,24 @@ export interface components {
         };
         /** @description The request body is not valid JSON or does not match the schema, or a field fails validation (code `invalid_field`, members `field` and `reason`): the reasons of `FindingInvalid` for the text and severity fields, `unknown_evidence` for Markdown that references evidence (a template has none), and `unknown_locale` for a locale that is not a configured report locale. */
         readonly TemplateInvalid: {
+            headers: {
+                readonly [name: string]: unknown;
+            };
+            content: {
+                readonly "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The request body is not valid JSON or does not match the schema; a file of the release is refused (code `release_invalid`: `field` is the name of the file, `reason` one of `empty`, `too_large`, `malformed`, `not_listed`, `mismatch`, `unsupported_schema`, `schema_violation`, `invalid`, `duplicate`, `too_many`, and the first entry of `fields` names the place in the file, if there is one); or decisions of an import are refused (code `decisions_invalid`: `fields` holds the Vulnatrix ID and the reason of each, `severity_required`, `unknown_severity`, `not_applicable`, `not_approved`, `retired`, `duplicate`, `unknown_action` or `unknown_item`). */
+        readonly VulnatrixInvalid: {
+            headers: {
+                readonly [name: string]: unknown;
+            };
+            content: {
+                readonly "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Templates changed since the preview (code `import_stale`; `fields` names their Vulnatrix IDs, if they are known), or the library would get more than 2,000 templates (code `too_many_records`). Nothing was imported. */
+        readonly VulnatrixConflict: {
             headers: {
                 readonly [name: string]: unknown;
             };
@@ -8432,6 +8735,27 @@ export interface operations {
             readonly 415: components["responses"]["UnsupportedMediaType"];
         };
     };
+    readonly listCWE: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description The list. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CWEList"];
+                };
+            };
+            readonly 401: components["responses"]["Unauthorized"];
+        };
+    };
     readonly listReportLocales: {
         readonly parameters: {
             readonly query?: never;
@@ -8674,6 +8998,142 @@ export interface operations {
             readonly 409: components["responses"]["TemplateConflict"];
             readonly 412: components["responses"]["PreconditionFailed"];
             readonly 428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    readonly clearTranslationSourceChanged: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                /** @description The ETag of the version the change is based on (`"<version>"`). Required: a missing header answers 428 (declared optional here so that the server can answer 428 instead of 400). */
+                readonly "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            readonly path: {
+                readonly templateId: components["parameters"]["TemplateID"];
+                /** @description A canonical BCP 47 tag such as `en`, `de` or `pt-BR`. */
+                readonly locale: components["parameters"]["Locale"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Cleared. */
+            readonly 200: {
+                headers: {
+                    readonly ETag: components["headers"]["ETag"];
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Template"];
+                };
+            };
+            readonly 400: components["responses"]["BadRequest"];
+            readonly 401: components["responses"]["Unauthorized"];
+            readonly 403: components["responses"]["CrossOrigin"];
+            readonly 404: components["responses"]["NotFound"];
+            readonly 412: components["responses"]["PreconditionFailed"];
+            readonly 428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    readonly previewVulnatrix: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["VulnatrixFiles"];
+            };
+        };
+        readonly responses: {
+            /** @description The findings of the release beside the templates. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["VulnatrixPreview"];
+                };
+            };
+            readonly 400: components["responses"]["VulnatrixInvalid"];
+            readonly 401: components["responses"]["Unauthorized"];
+            readonly 403: components["responses"]["CrossOrigin"];
+            readonly 413: components["responses"]["BodyTooLarge"];
+            readonly 415: components["responses"]["UnsupportedMediaType"];
+            readonly 503: components["responses"]["MarkdownBusy"];
+        };
+    };
+    readonly importVulnatrix: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["VulnatrixImportRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Imported. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["VulnatrixImported"];
+                };
+            };
+            readonly 400: components["responses"]["VulnatrixInvalid"];
+            readonly 401: components["responses"]["Unauthorized"];
+            readonly 403: components["responses"]["CrossOrigin"];
+            readonly 409: components["responses"]["VulnatrixConflict"];
+            readonly 413: components["responses"]["BodyTooLarge"];
+            readonly 415: components["responses"]["UnsupportedMediaType"];
+            readonly 503: components["responses"]["MarkdownBusy"];
+        };
+    };
+    readonly exportFindingsSarif: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Also export findings that are not final (draft and in review). Default false. */
+                readonly include_drafts?: boolean;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly id: components["parameters"]["EngagementID"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description The SARIF file. */
+            readonly 200: {
+                headers: {
+                    /** @description Always `attachment` with the file name. */
+                    readonly "Content-Disposition"?: string;
+                    /** @description The SHA-256 of the file, `sha-256=:<base64>:` (RFC 9530). */
+                    readonly "Repr-Digest"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/sarif+json": string;
+                };
+            };
+            readonly 400: components["responses"]["BadRequest"];
+            readonly 401: components["responses"]["Unauthorized"];
+            readonly 404: components["responses"]["NotFound"];
+            /** @description The findings hold too much text for one file (code `export_too_large`). */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     readonly createFindingFromTemplate: {

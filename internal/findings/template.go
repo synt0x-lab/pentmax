@@ -63,7 +63,7 @@ func StoredScore(vector string, tenths sql.NullInt16) (*cvss.Score, error) {
 }
 
 // CreateFromTemplate adds a finding to an engagement as a copy of a library
-// template: the translation in the engagement's report locale,
+// template with its severity, CWE and origin: the translation in the engagement's report locale,
 // or the en translation flagged as needing translation. The copy records
 // the template, its version and the copied locale; later changes of the
 // template do not reach it. The finding has no affected assets, so there
@@ -116,12 +116,13 @@ func (s *Service) CreateFromTemplate(ctx context.Context, sc policy.InternalScop
 		vector, tenths := cvssColumns(sev.CVSS)
 		if err := q.CreateFinding(ctx, store.CreateFindingParams{
 			ID: fid, EngagementID: eid, Title: src.Title, Severity: string(sev.Severity),
-			CvssVector: vector, CvssTenths: tenths, SeveritySource: string(sev.Source), SeverityReason: sev.Reason,
+			CvssVector: vector, CvssTenths: tenths, SeveritySource: string(sev.Source), SeverityReason: sev.Reason, Cwe: tpl.Cwe,
 			TemplateID:        id.NullID{ID: tid, Valid: true},
 			TemplateVersion:   sql.NullInt32{Int32: int32(tpl.Version), Valid: true}, //nolint:gosec // G115: a stored INT UNSIGNED far below 2^31.
 			TemplateLocale:    src.Locale,
 			TranslationNeeded: needed,
-			Description:       src.Description, Impact: src.Impact, Recommendation: src.Recommendation, Refs: src.Refs,
+			VulnatrixID:       tpl.VulnatrixID.String, VulnatrixVersion: tpl.VulnatrixVersion, VulnatrixNote: tpl.VulnatrixNote,
+			Description: src.Description, Impact: src.Impact, Recommendation: src.Recommendation, Refs: src.Refs,
 			Docs: docs, DocsVersion: markdown.Version, CreatedBy: a.UserID, UpdatedBy: a.UserID,
 		}); err != nil {
 			return fmt.Errorf("creating finding: %w", err)

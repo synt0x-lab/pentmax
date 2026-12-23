@@ -136,9 +136,13 @@ when something goes wrong.
   the client or the contract ends; revoking removes the account.
 - **API tokens.** One token per purpose (one CI job, one laptop), with
   `read` scope unless the script writes, and the shortest lifetime that
-  works. A token bypasses the second factor on its nine routes until it
+  works. A token bypasses the second factor on its ten routes until it
   expires (accepted risk). Keep tokens in a file with mode 600 or a secret
   store, never in a repository; the CI secret scan knows their format.
+- **SARIF exports.** A file with the full text of the findings, unencrypted
+  and outside the control of Pentmax once downloaded. Look for
+  `finding.export` in the audit log; delete the file when the receiving tool
+  has it.
 
 ## 5. Settings worth tightening
 

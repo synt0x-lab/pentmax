@@ -14,8 +14,13 @@ Exceptions in the source repository (https://github.com/synt0x-lab/pentmax):
   these directories holds its LICENSE file.
 - Third-party code and content keep their own licenses: the FIRST CVSS v4.0
   calculator port (internal/cvss, BSD-2-Clause), the OWASP checklists
-  (internal/checklist/builtin, CC BY-SA 4.0) and the SecLists password list
-  (internal/auth, MIT).
+  (internal/checklist/builtin, CC BY-SA 4.0), the SecLists password list
+  (internal/auth, MIT), an extract of the MITRE CWE List (internal/cwe,
+  under the CWE Terms of Use in internal/cwe/LICENSE.CWE) and, as test data
+  only, a release of Vulnatrix (internal/vulnatrix/testdata; its texts are
+  under CC0-1.0, its schema under Apache-2.0) and the SARIF 2.1.0 schema
+  (internal/sarif/testdata, Copyright OASIS Open, under the notices of the
+  standard).
 
 Pentmax is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR

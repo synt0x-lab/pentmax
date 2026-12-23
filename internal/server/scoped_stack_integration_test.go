@@ -48,6 +48,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/reports"
 	"github.com/synt0x-lab/pentmax/internal/retest"
 	"github.com/synt0x-lab/pentmax/internal/roe"
+	"github.com/synt0x-lab/pentmax/internal/sarif"
 	"github.com/synt0x-lab/pentmax/internal/scope"
 	"github.com/synt0x-lab/pentmax/internal/search"
 	"github.com/synt0x-lab/pentmax/internal/session"
@@ -180,6 +181,7 @@ func newStack(t *testing.T) *stack {
 		Rules:          roe.New(roe.Options{DB: pool, Audit: rec, Blobs: files}),
 		Lifecycle:      lifecycle.New(lifecycle.Options{DB: pool, Audit: rec, Keys: keys, Blobs: files}),
 		Findings:       findings.New(findings.Options{DB: pool, Audit: rec, Keys: keys, Blobs: files}),
+		Sarif:          sarif.New(sarif.ServiceOptions{DB: pool, Audit: rec, Version: "test"}),
 		Library:        library.New(library.Options{DB: pool, Audit: rec}),
 		Settings:       settings.New(settings.Options{DB: pool, Audit: rec}),
 		Questionnaires: questionnaire.New(questionnaire.Options{DB: pool, Audit: rec}),

@@ -521,6 +521,7 @@ function GenerateForm({
   const [authorizations, setAuthorizations] = useState(false);
   // A version for the client holds no drafts unless asked to.
   const [finalOnly, setFinalOnly] = useState(true);
+  const [cwe, setCWE] = useState(false);
   const [docx, setDocx] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -552,10 +553,11 @@ function GenerateForm({
               template_version_id: chosen.id,
               include_authorizations: false,
               final_findings_only: false,
+              include_cwe: false,
               docx,
               retest: { retest_id: chosenRound.id, original_report_version_id: chosenOriginal.id },
             }
-          : { template_version_id: chosen.id, include_authorizations: authorizations, final_findings_only: finalOnly, docx };
+          : { template_version_id: chosen.id, include_authorizations: authorizations, final_findings_only: finalOnly, include_cwe: cwe, docx };
       const { data, error, response } = await api.POST("/engagements/{id}/reports", {
         params: { path: { id: engagementId } },
         body,
@@ -635,6 +637,8 @@ function GenerateForm({
           onAuthorizations={setAuthorizations}
           finalOnly={finalOnly}
           onFinalOnly={setFinalOnly}
+          cwe={cwe}
+          onCWE={setCWE}
         />
       )}
       {choices.length > 0 && (
@@ -677,6 +681,8 @@ function GenerateFields({
   onAuthorizations,
   finalOnly,
   onFinalOnly,
+  cwe,
+  onCWE,
 }: {
   readonly kind: ReportKind;
   readonly choices: readonly TemplateChoice[];
@@ -694,6 +700,8 @@ function GenerateFields({
   readonly onAuthorizations: (on: boolean) => void;
   readonly finalOnly: boolean;
   readonly onFinalOnly: (on: boolean) => void;
+  readonly cwe: boolean;
+  readonly onCWE: (on: boolean) => void;
 }) {
   return (
     <>
@@ -789,6 +797,17 @@ function GenerateFields({
               }}
             />
             <span>Only final findings (leave out drafts and findings in review)</span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={cwe}
+              onChange={(e) => {
+                onCWE(e.target.checked);
+              }}
+            />
+            <span>Show the CWE of the findings (in the PDF, a template of your own must support it)</span>
           </label>
         </>
       )}
@@ -912,6 +931,7 @@ function VersionItem({
             {v.findings !== undefined && ` · ${String(v.findings)} ${v.findings === 1 ? "finding" : "findings"}`}
             {v.final_findings_only && (v.findings === undefined ? " · final findings only" : " (final only)")}
             {v.include_authorizations && " · with authorizations"}
+            {v.include_cwe && " · with CWE"}
             {v.docx && " · with DOCX"}
           </span>
         </div>

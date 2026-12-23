@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/synt0x-lab/pentmax/internal/markdown"
 	"github.com/synt0x-lab/pentmax/internal/scope"
 )
 
@@ -184,7 +185,7 @@ func (c *collector) nessusItem(host string, item *node) error {
 	if ports != "" {
 		label += " port " + ports + "/" + oneLine(item.attr("protocol"), 10)
 	}
-	part := "_" + escapeInline(oneLine(label, 300)) + "_\n\n" + codeBlock(truncate(out, maxPluginOutput))
+	part := "_" + markdown.EscapeInline(oneLine(label, 300)) + "_\n\n" + codeBlock(truncate(out, maxPluginOutput))
 	return c.text(&f.details, part)
 }
 
@@ -206,10 +207,10 @@ func (c *collector) nessusText(f *draft, plugin string, item *node) error {
 	}
 	for _, cve := range item.children("cve") {
 		if id := oneLine(string(cve.text), 40); id != "" {
-			refs = append(refs, "- "+escapeInline(id))
+			refs = append(refs, "- "+markdown.EscapeInline(id))
 		}
 	}
-	refs = append(refs, "- Nessus plugin "+webLink(escapeInline(plugin), "https://www.tenable.com/plugins/nessus/"+plugin))
+	refs = append(refs, "- Nessus plugin "+webLink(markdown.EscapeInline(plugin), "https://www.tenable.com/plugins/nessus/"+plugin))
 	return c.text(&f.references, strings.Join(refs, "\n"))
 }
 

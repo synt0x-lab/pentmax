@@ -19,6 +19,7 @@
   "coverage.out_of_scope": "out of scope",
   "finding.assets": "Affected assets",
   "finding.cvss": "CVSS",
+  "finding.cwe": "Weakness",
   "finding.description": "Description",
   "finding.evidence": "Evidence",
   "finding.impact": "Impact",

@@ -248,6 +248,13 @@ func (l *layout) finding(f *Finding) []pd {
 			str(l.decimal(f.CVSS.Score)+" ("+l.t("severity."+f.CVSS.Rating)+")"),
 			[]pd{{T: "Space"}, {T: "Code", C: []any{attr(), f.CVSS.Vector}}})})
 	}
+	if f.CWE != nil {
+		text := "CWE-" + strconv.Itoa(f.CWE.ID)
+		if f.CWE.Name != "" {
+			text += ": " + f.CWE.Name
+		}
+		rows = append(rows, [2][]pd{l.label("finding.cwe"), str(text)})
+	}
 	if f.SeverityReason != "" {
 		rows = append(rows, [2][]pd{l.label("finding.severity_reason"), str(f.SeverityReason)})
 	}

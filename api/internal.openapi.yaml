@@ -21,7 +21,8 @@ info:
     Personal API tokens authenticate scripts and `pentmax-cli`
     with `Authorization: Bearer pmx_…`. Only the operations that list the
     `token` security scheme accept one: reading engagements, scope items,
-    findings and evidence metadata (scope `read` or `write`), and creating
+    findings (also as a SARIF export) and evidence metadata (scope `read` or
+    `write`), and creating
     and changing draft findings and uploading evidence (scope `write`).
     Every other route answers 404 to a token. A token acts as its user,
     with that user's engagements, and never counts as a recent
@@ -2959,6 +2960,23 @@ paths:
           $ref: "#/components/responses/BodyTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+  /cwe:
+    get:
+      operationId: listCWE
+      summary: The CWE entries that templates and findings may name
+      description: >-
+        Every entry of the pinned MITRE CWE List, ordered by number, for the
+        picker. Entries with `warnings` can be used, but MITRE advises
+        against mapping to them.
+      responses:
+        "200":
+          description: The list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CWEList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /report-locales:
     get:
       operationId: listReportLocales
@@ -3181,6 +3199,173 @@ paths:
           $ref: "#/components/responses/PreconditionFailed"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+  /library/templates/{templateId}/translations/{locale}/source-changed:
+    parameters:
+      - $ref: "#/components/parameters/TemplateID"
+      - $ref: "#/components/parameters/Locale"
+    delete:
+      operationId: clearTranslationSourceChanged
+      summary: Record that a translation matches the changed original again (admins and pentesters)
+      description: >-
+        Clears the mark that an import of a changed `en` text left on the
+        translation. The template gets a new version unless there was no mark.
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: Cleared.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /library/vulnatrix/preview:
+    post:
+      operationId: previewVulnatrix
+      summary: Say what importing a Vulnatrix release would do (admins only)
+      description: >-
+        Checks the files of the release against its `SHA256SUMS` and its own
+        schema and compares every finding with the library. Nothing is stored:
+        the import sends the files again. The body may be larger than
+        `server.max_body_bytes`, up to 6.5 MiB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VulnatrixFiles"
+      responses:
+        "200":
+          description: The findings of the release beside the templates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VulnatrixPreview"
+        "400":
+          $ref: "#/components/responses/VulnatrixInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "503":
+          $ref: "#/components/responses/MarkdownBusy"
+  /library/vulnatrix/import:
+    post:
+      operationId: importVulnatrix
+      summary: Import chosen findings of a Vulnatrix release (admins only)
+      description: >-
+        Applies every decision or, if one does not hold, none. A template whose
+        text or CWE was changed here is written only by an `overwrite` of this
+        very template. Templates that already have the content of a newer
+        release are moved on to that release without a decision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VulnatrixImportRequest"
+      responses:
+        "200":
+          description: Imported.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VulnatrixImported"
+        "400":
+          $ref: "#/components/responses/VulnatrixInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "409":
+          $ref: "#/components/responses/VulnatrixConflict"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "503":
+          $ref: "#/components/responses/MarkdownBusy"
+  /engagements/{id}/sarif:
+    parameters:
+      - $ref: "#/components/parameters/EngagementID"
+    get:
+      operationId: exportFindingsSarif
+      x-token-scope: read
+      security:
+        - session: []
+        - token: []  # API token, scope `read` or `write`
+      summary: Export the findings as a SARIF 2.1.0 file (admins and the engagement's team)
+      description: >-
+        A file to exchange findings with other tools. It holds client data:
+        the text of the findings and the names of the affected assets. It
+        never holds evidence, comments, internal notes, or the names of
+        users, the client or the engagement; where a text shows evidence it
+        says "(evidence 3, not included in this file)". Findings of every
+        remediation status are in the file, with the status as the property
+        `remediationStatus` of the result. The same state exported by the
+        same version gives the same bytes.
+
+
+        Always a download (`Content-Disposition: attachment`, named
+        `findings-<engagement id>.sarif`) with its SHA-256 in `Repr-Digest`
+        (RFC 9530). Every export is audited as `finding.export` before the
+        first byte.
+      parameters:
+        - name: include_drafts
+          in: query
+          description: >-
+            Also export findings that are not final (draft and in review).
+            Default false.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The SARIF file.
+          headers:
+            Content-Disposition:
+              description: Always `attachment` with the file name.
+              schema:
+                type: string
+            Repr-Digest:
+              description: The SHA-256 of the file, `sha-256=:<base64>:` (RFC 9530).
+              schema:
+                type: string
+          content:
+            application/sarif+json:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The findings hold too much text for one file (code `export_too_large`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /engagements/{id}/findings/from-template:
     parameters:
       - $ref: "#/components/parameters/EngagementID"
@@ -6680,6 +6865,32 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    VulnatrixInvalid:
+      description: >-
+        The request body is not valid JSON or does not match the schema; a file
+        of the release is refused (code `release_invalid`: `field` is the name
+        of the file, `reason` one of `empty`, `too_large`, `malformed`,
+        `not_listed`, `mismatch`, `unsupported_schema`, `schema_violation`,
+        `invalid`, `duplicate`, `too_many`, and the first entry of `fields`
+        names the place in the file, if there is one); or decisions of an
+        import are refused (code `decisions_invalid`: `fields` holds the
+        Vulnatrix ID and the reason of each, `severity_required`,
+        `unknown_severity`, `not_applicable`, `not_approved`, `retired`,
+        `duplicate`, `unknown_action` or `unknown_item`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    VulnatrixConflict:
+      description: >-
+        Templates changed since the preview (code `import_stale`; `fields`
+        names their Vulnatrix IDs, if they are known), or the library would get
+        more than 2,000 templates (code `too_many_records`). Nothing was
+        imported.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     TemplateConflict:
       description: >-
         The library has 2,000 templates or the template has 20
@@ -8056,6 +8267,12 @@ components:
             Leave out the findings that are not final. Absent: true for a
             report, so that a version for the client holds no drafts; false
             for a retest report.
+        include_cwe:
+          type: boolean
+          default: false
+          description: >-
+            Show the CWE of each finding (it enters the report data only
+            then). Must stay false for a retest report.
         docx:
           type: boolean
           default: false
@@ -8070,7 +8287,7 @@ components:
         Asks for a retest report instead of a report: the results
         of a completed round, referring to a final report version that
         contains every finding of the round. The template must read retest
-        data, and both options must stay false.
+        data, and the options above must stay false.
       type: object
       additionalProperties: false
       required: [retest_id, original_report_version_id]
@@ -8129,6 +8346,7 @@ components:
         - locale
         - include_authorizations
         - final_findings_only
+        - include_cwe
         - docx
         - generated_at
         - requested_by
@@ -8159,6 +8377,8 @@ components:
         include_authorizations:
           type: boolean
         final_findings_only:
+          type: boolean
+        include_cwe:
           type: boolean
         docx:
           type: boolean
@@ -8432,6 +8652,63 @@ components:
         ports:
           type: string
           maxLength: 600
+    CWE:
+      description: >-
+        An entry of the MITRE CWE List. `warnings` advise against it, they
+        refuse nothing: `deprecated`, `category`, `view`, `prohibited` and
+        `discouraged` as MITRE's list states; `unknown` for a stored number
+        that the pinned list does not have, whose `name` is empty.
+      type: object
+      additionalProperties: false
+      required: [id, name, warnings]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        warnings:
+          type: array
+          items:
+            type: string
+            enum: [deprecated, category, view, prohibited, discouraged, unknown]
+            x-go-type: string
+    CWEList:
+      type: object
+      additionalProperties: false
+      required: [version, items]
+      properties:
+        version:
+          type: string
+          description: The version of the pinned CWE List.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CWEListItem"
+    CWEListItem:
+      description: >-
+        A CWE with its other names, for the picker.
+      type: object
+      additionalProperties: false
+      required: [id, name, warnings]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        terms:
+          type: array
+          description: Other names, such as XSS for CWE-79; absent without any.
+          items:
+            type: string
+        warnings:
+          type: array
+          description: As in CWE.
+          items:
+            type: string
+            enum: [deprecated, category, view, prohibited, discouraged, unknown]
+            x-go-type: string
     FindingInput:
       description: >-
         A finding with its affected assets. The four Markdown fields hold at
@@ -8463,6 +8740,14 @@ components:
           type: string
           maxLength: 2000
           description: Why the severity overrides the CVSS rating; plain text, only for an override.
+        cwe:
+          type: integer
+          minimum: 0
+          description: >-
+            The number of the finding's CWE (79 for CWE-79), refused with
+            `unknown_cwe` when the pinned list does not have it. `0` is none.
+            Absent: none for a new finding; an update keeps the stored one,
+            so that a client that does not know the field cannot clear it.
         description:
           type: string
           maxLength: 30000
@@ -9370,6 +9655,8 @@ components:
           $ref: "#/components/schemas/SeveritySource"
         cvss:
           $ref: "#/components/schemas/CVSSScore"
+        cwe:
+          $ref: "#/components/schemas/CWE"
         asset_count:
           type: integer
           minimum: 0
@@ -9434,6 +9721,8 @@ components:
           description: Why an override differs from the CVSS rating; empty otherwise.
         cvss:
           $ref: "#/components/schemas/CVSSScore"
+        cwe:
+          $ref: "#/components/schemas/CWE"
         asset_count:
           type: integer
           minimum: 0
@@ -9498,6 +9787,8 @@ components:
             The tool issue the finding was imported from, e.g.
             `nessus:19506`; absent for a finding that was not
             imported.
+        vulnatrix:
+          $ref: "#/components/schemas/FindingVulnatrix"
     TemplateCopy:
       description: >-
         The library template a finding was copied from. `id` is
@@ -9581,6 +9872,14 @@ components:
           $ref: "#/components/schemas/SeveritySource"
         cvss:
           $ref: "#/components/schemas/CVSSScore"
+        cwe:
+          $ref: "#/components/schemas/CWE"
+        vulnatrix_id:
+          type: string
+          description: The Vulnatrix finding the template was imported from; absent for one that was not.
+        retired:
+          type: boolean
+          description: Vulnatrix withdrew the finding; absent otherwise.
         version:
           type: integer
           minimum: 1
@@ -9590,6 +9889,260 @@ components:
         updated_at:
           type: string
           format: date-time
+    VulnatrixNote:
+      description: >-
+        The internal note of an imported template: what Vulnatrix says to its
+        users. Never part of a report or of the portal, and not a rating.
+      type: object
+      additionalProperties: false
+      required: [cwe, cwe_unknown, cwe_rationale, cwe_related]
+      properties:
+        cwe:
+          type: integer
+          minimum: 1
+          description: The primary CWE of the release, whatever the template has now.
+        cwe_unknown:
+          type: boolean
+          description: The pinned CWE List does not have `cwe`, so the template was imported without one.
+        cwe_rationale:
+          type: string
+          description: Why `cwe` was chosen; empty when it needs no reason.
+        cwe_related:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+        typical_cvss:
+          type: object
+          additionalProperties: false
+          required: [vector, rationale]
+          description: The CVSS 4.0 vector of a typical case. The severity depends on the environment.
+          properties:
+            vector:
+              type: string
+            rationale:
+              type: string
+    VulnatrixRetired:
+      description: Why Vulnatrix withdrew a finding.
+      type: object
+      additionalProperties: false
+      required: [since, reason]
+      properties:
+        since:
+          type: string
+          description: The release that withdrew it.
+        reason:
+          type: string
+        replaced_by:
+          type: string
+          description: The Vulnatrix ID of the finding to use instead.
+    TemplateVulnatrix:
+      description: Where an imported template comes from.
+      type: object
+      additionalProperties: false
+      required: [id, version, note, local_edit]
+      properties:
+        id:
+          type: string
+        version:
+          type: string
+          description: The newest release the template was brought in line with.
+        note:
+          $ref: "#/components/schemas/VulnatrixNote"
+        local_edit:
+          type: boolean
+          description: >-
+            The `en` text or the CWE was changed here since the import. A later
+            import leaves the template alone unless it is told to overwrite it.
+        retired:
+          $ref: "#/components/schemas/VulnatrixRetired"
+    FindingVulnatrix:
+      description: >-
+        The Vulnatrix origin of the template a finding was copied from, at that
+        time. Internal: never part of a report or of the portal.
+      type: object
+      additionalProperties: false
+      required: [id, version, note]
+      properties:
+        id:
+          type: string
+        version:
+          type: string
+        note:
+          $ref: "#/components/schemas/VulnatrixNote"
+    VulnatrixFiles:
+      description: The files of a Vulnatrix release, unchanged.
+      type: object
+      additionalProperties: false
+      required: [dataset, schema, checksums]
+      properties:
+        dataset:
+          type: string
+          format: byte
+          description: "`vulnatrix.json`, at most 4 MiB."
+        schema:
+          type: string
+          format: byte
+          description: "`vulnatrix.schema.json` of the same release, at most 128 KiB."
+        checksums:
+          type: string
+          format: byte
+          description: "`SHA256SUMS`, at most 64 KiB. It must list the other two."
+    VulnatrixText:
+      type: object
+      additionalProperties: false
+      required: [title, description, impact, recommendation, references]
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+          description: Markdown source, like the fields below.
+        impact:
+          type: string
+        recommendation:
+          type: string
+        references:
+          type: string
+    VulnatrixPreview:
+      type: object
+      additionalProperties: false
+      required: [version, cwe_version, pinned_cwe_version, checksums_sha256, verify_command, items]
+      properties:
+        version:
+          type: string
+          description: The version of the release.
+        cwe_version:
+          type: string
+          description: The CWE List the release was checked against.
+        pinned_cwe_version:
+          type: string
+          description: The CWE List of this Pentmax version.
+        checksums_sha256:
+          type: string
+          description: SHA-256 of the uploaded `SHA256SUMS`, to compare with the file whose signature was checked.
+        verify_command:
+          type: string
+          description: >-
+            The command that checks the signature of `SHA256SUMS`. The checksums
+            alone do not show that a release is genuine.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/VulnatrixItem"
+    VulnatrixItem:
+      type: object
+      additionalProperties: false
+      required: [id, status, text, note, changes, source_changed]
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [new, changed, local_edit, retire, unchanged, older, retired, not_approved]
+          x-go-type: string
+          description: >-
+            `new` can be created, `changed` updated, `local_edit` (the text or
+            the CWE was changed here) overwritten, `retire` marked as withdrawn.
+            The others cannot be chosen: `unchanged`, `older` (the template
+            comes from a newer release), `retired` (withdrawn, no template) and
+            `not_approved` (not reviewed by Vulnatrix).
+        text:
+          $ref: "#/components/schemas/VulnatrixText"
+        cwe:
+          $ref: "#/components/schemas/CWE"
+        note:
+          $ref: "#/components/schemas/VulnatrixNote"
+        retired:
+          $ref: "#/components/schemas/VulnatrixRetired"
+        changes:
+          type: array
+          description: What the release has differently from the template.
+          items:
+            type: string
+            enum: [title, description, impact, recommendation, references, cwe, internal_note, retired]
+            x-go-type: string
+        source_changed:
+          type: boolean
+          description: The text or the CWE of the release differs from what was imported before.
+        template:
+          $ref: "#/components/schemas/VulnatrixItemTemplate"
+    VulnatrixItemTemplate:
+      description: The template of a finding as it is now, with its `en` text.
+      type: object
+      additionalProperties: false
+      required: [id, version, release, severity, text]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: id.ID
+          x-go-type-import:
+            path: github.com/synt0x-lab/pentmax/internal/id
+        version:
+          type: integer
+          minimum: 1
+        release:
+          type: string
+        severity:
+          $ref: "#/components/schemas/Severity"
+        text:
+          $ref: "#/components/schemas/VulnatrixText"
+        cwe:
+          $ref: "#/components/schemas/CWE"
+    VulnatrixDecision:
+      type: object
+      additionalProperties: false
+      required: [id, action]
+      properties:
+        id:
+          type: string
+          maxLength: 40
+        action:
+          type: string
+          enum: [create, update, overwrite, retire]
+          x-go-type: string
+        template_version:
+          type: integer
+          minimum: 1
+          description: The version of the template in the preview; absent for `create`.
+        severity:
+          type: string
+          maxLength: 16
+          description: >-
+            Required for `create`, refused otherwise: Vulnatrix gives no
+            severity, and a template keeps its own.
+    VulnatrixImportRequest:
+      type: object
+      additionalProperties: false
+      required: [files, signature_confirmed, items]
+      properties:
+        files:
+          $ref: "#/components/schemas/VulnatrixFiles"
+        signature_confirmed:
+          type: boolean
+          description: The admin checked the signature of `SHA256SUMS`. Recorded in the audit log, not required.
+        items:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: "#/components/schemas/VulnatrixDecision"
+    VulnatrixImported:
+      type: object
+      additionalProperties: false
+      required: [created, updated, overwritten, retired, confirmed]
+      properties:
+        created:
+          type: integer
+        updated:
+          type: integer
+        overwritten:
+          type: integer
+        retired:
+          type: integer
+        confirmed:
+          type: integer
+          description: Templates that already had the content and were only moved on to the newer release.
     Template:
       type: object
       additionalProperties: false
@@ -9618,6 +10171,8 @@ components:
           type: string
         cvss:
           $ref: "#/components/schemas/CVSSScore"
+        cwe:
+          $ref: "#/components/schemas/CWE"
         version:
           type: integer
           minimum: 1
@@ -9636,10 +10191,12 @@ components:
           $ref: "#/components/schemas/UserRef"
         updated_by:
           $ref: "#/components/schemas/UserRef"
+        vulnatrix:
+          $ref: "#/components/schemas/TemplateVulnatrix"
     TemplateTranslation:
       type: object
       additionalProperties: false
-      required: [locale, title, description, impact, recommendation, references, docs, updated_by, updated_at]
+      required: [locale, title, description, impact, recommendation, references, docs, source_changed, updated_by, updated_at]
       properties:
         locale:
           type: string
@@ -9656,13 +10213,16 @@ components:
           type: string
         docs:
           $ref: "#/components/schemas/FindingDocs"
+        source_changed:
+          type: boolean
+          description: An import changed the `en` text after this translation was written.
         updated_by:
           $ref: "#/components/schemas/UserRef"
         updated_at:
           type: string
           format: date-time
     TemplateSeverityInput:
-      description: The severity of a template, with the rules of `FindingInput`.
+      description: The severity and CWE of a template, with the rules of `FindingInput`.
       type: object
       additionalProperties: false
       properties:
@@ -9674,6 +10234,11 @@ components:
         severity_reason:
           type: string
           maxLength: 2000
+        cwe:
+          type: integer
+          minimum: 0
+          description: >-
+            As in `FindingInput`: absent keeps the stored CWE, `0` clears it.
     TranslationInput:
       description: >-
         The text of a template in one locale, with the rules and limits of
@@ -9717,6 +10282,11 @@ components:
         severity_reason:
           type: string
           maxLength: 2000
+        cwe:
+          type: integer
+          minimum: 0
+          description: >-
+            As in `FindingInput`; absent or `0` is none.
         title:
           type: string
           minLength: 1
@@ -11215,6 +11785,20 @@ components:
           description: The invalid lines of a CSV import (code `invalid_rows`).
           items:
             $ref: "#/components/schemas/RowError"
+        fields:
+          type: array
+          description: >-
+            The place in a refused file of a Vulnatrix release, or its findings
+            that cannot be imported (codes `release_invalid`,
+            `decisions_invalid`, `import_stale`).
+          items:
+            type: object
+            required: [field, reason]
+            properties:
+              field:
+                type: string
+              reason:
+                type: string
         warnings:
           type: array
           description: >-

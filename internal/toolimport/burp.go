@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/synt0x-lab/pentmax/internal/markdown"
 	"github.com/synt0x-lab/pentmax/internal/scope"
 )
 
@@ -91,7 +92,7 @@ func (c *collector) burpIssue(issue *node) error {
 	}
 	var parts []string
 	if loc := oneLine(issue.childText("location"), 500); loc != "" {
-		parts = append(parts, "_"+escapeInline(oneLine(origin, 300))+" "+escapeInline(loc)+"_")
+		parts = append(parts, "_"+markdown.EscapeInline(oneLine(origin, 300))+" "+markdown.EscapeInline(loc)+"_")
 	}
 	if detail := htmlText(issue.childText("issueDetail")); detail != "" {
 		parts = append(parts, detail)
@@ -100,7 +101,7 @@ func (c *collector) burpIssue(issue *node) error {
 		var list []string
 		for _, it := range items.children("issueDetailItem") {
 			if s := oneLine(string(it.text), 1000); s != "" {
-				list = append(list, "- "+escapeInline(s))
+				list = append(list, "- "+markdown.EscapeInline(s))
 			}
 		}
 		if len(list) > 0 {
@@ -131,7 +132,7 @@ func (c *collector) burpText(f *draft, typ string, issue *node) error {
 		}
 	}
 	if typ != "" {
-		return c.text(&f.references, "Burp Suite issue type "+escapeInline(typ))
+		return c.text(&f.references, "Burp Suite issue type "+markdown.EscapeInline(typ))
 	}
 	return nil
 }

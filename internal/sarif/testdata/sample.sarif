@@ -1,0 +1,368 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Pentmax",
+          "version": "v0.0.0-sample",
+          "informationUri": "https://github.com/synt0x-lab/pentmax",
+          "supportedTaxonomies": [
+            {
+              "name": "CWE",
+              "index": 0
+            }
+          ],
+          "rules": [
+            {
+              "id": "0190a5e4-7b1c-7d2e-8f3a-1234567890b1",
+              "shortDescription": {
+                "text": "SQL injection in the product search"
+              },
+              "fullDescription": {
+                "text": "The parameter `q` goes unchanged into a query:\n\n```\nGET /search?q=' OR 1=1-- HTTP/1.1\nHost: shop.example.test\n```\n\n(evidence 3, not included in this file)\n\nImpact:\n\nAn attacker reads every order.\n\nRecommendation:\n\n1. Use parameterized queries.\n2. Limit the database user.\n\nReferences:\n\n- OWASP: SQL injection (https://owasp.org/www-community/attacks/SQL_Injection)\n\nAffected assets:\n\n- https://shop.example.test/search\n- api.example.test (ports 443,8443)"
+              },
+              "help": {
+                "text": "Recommendation:\n\n1. Use parameterized queries.\n2. Limit the database user.\n\nReferences:\n\n- OWASP: SQL injection (https://owasp.org/www-community/attacks/SQL_Injection)"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "security-severity": "9.8"
+              }
+            },
+            {
+              "id": "0190a5e4-7b1c-7d2e-8f3a-1234567890b2",
+              "shortDescription": {
+                "text": "Reflected script in the {{name}} field: <script>alert(1)</script>"
+              },
+              "fullDescription": {
+                "text": "The page shows `<script>alert(document.domain)</script>` as it is, and evaluates {{7*7}}.\n\nRecommendation:\n\nEncode output.\n\nAffected assets:\n\n- https://shop.example.test/profile"
+              },
+              "help": {
+                "text": "Recommendation:\n\nEncode output."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "security-severity": "5.3"
+              }
+            },
+            {
+              "id": "0190a5e4-7b1c-7d2e-8f3a-1234567890b3",
+              "shortDescription": {
+                "text": "Outdated TLS versions"
+              },
+              "fullDescription": {
+                "text": "The server accepts TLS 1.0.\n\nAffected assets:\n\n- 192.0.2.15 (ports 443)"
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              }
+            },
+            {
+              "id": "0190a5e4-7b1c-7d2e-8f3a-1234567890b4",
+              "shortDescription": {
+                "text": "Version in a response header"
+              },
+              "fullDescription": {
+                "text": "Version in a response header"
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              }
+            },
+            {
+              "id": "0190a5e4-7b1c-7d2e-8f3a-1234567890b5",
+              "shortDescription": {
+                "text": "Stored script in comments"
+              },
+              "fullDescription": {
+                "text": "Comments keep `<img onerror>`."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "0190a5e4-7b1c-7d2e-8f3a-1234567890b6",
+              "shortDescription": {
+                "text": "Default password on an isolated test system"
+              },
+              "fullDescription": {
+                "text": "The account `admin` has the password of the manual."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              }
+            }
+          ]
+        }
+      },
+      "automationDetails": {
+        "id": "pentmax/0190a5e4-7b1c-7d2e-8f3a-1234567890a0/"
+      },
+      "language": "en",
+      "taxonomies": [
+        {
+          "name": "CWE",
+          "version": "5.0",
+          "organization": "MITRE",
+          "informationUri": "https://cwe.mitre.org/",
+          "shortDescription": {
+            "text": "The MITRE Common Weakness Enumeration"
+          },
+          "isComprehensive": false,
+          "taxa": [
+            {
+              "id": "79",
+              "shortDescription": {
+                "text": "Improper Neutralization of Input During Web Page Generation"
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/79.html"
+            },
+            {
+              "id": "89",
+              "shortDescription": {
+                "text": "Improper Neutralization of Special Elements used in an SQL Command"
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/89.html"
+            },
+            {
+              "id": "1392",
+              "shortDescription": {
+                "text": "Use of Default Credentials"
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/1392.html"
+            }
+          ]
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "0190a5e4-7b1c-7d2e-8f3a-1234567890b1",
+          "ruleIndex": 0,
+          "kind": "fail",
+          "level": "error",
+          "message": {
+            "text": "SQL injection in the product search"
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "https://shop.example.test/search",
+                  "kind": "url"
+                },
+                {
+                  "fullyQualifiedName": "api.example.test",
+                  "kind": "domain",
+                  "properties": {
+                    "ports": "443,8443"
+                  }
+                }
+              ]
+            }
+          ],
+          "taxa": [
+            {
+              "id": "89",
+              "index": 1,
+              "toolComponent": {
+                "name": "CWE",
+                "index": 0
+              }
+            }
+          ],
+          "fingerprints": {
+            "pentmaxFindingId/v1": "0190a5e4-7b1c-7d2e-8f3a-1234567890b1"
+          },
+          "properties": {
+            "severity": "critical",
+            "findingStatus": "final",
+            "remediationStatus": "open",
+            "cwe": "CWE-89",
+            "cvss": {
+              "version": "3.1",
+              "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+              "score": "9.8"
+            },
+            "tags": [
+              "remediation/open"
+            ]
+          }
+        },
+        {
+          "ruleId": "0190a5e4-7b1c-7d2e-8f3a-1234567890b2",
+          "ruleIndex": 1,
+          "kind": "fail",
+          "level": "warning",
+          "message": {
+            "text": "Reflected script in the {{{{name}}}} field: <script>alert(1)</script>"
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "https://shop.example.test/profile",
+                  "kind": "url"
+                }
+              ]
+            }
+          ],
+          "taxa": [
+            {
+              "id": "79",
+              "index": 0,
+              "toolComponent": {
+                "name": "CWE",
+                "index": 0
+              }
+            }
+          ],
+          "fingerprints": {
+            "pentmaxFindingId/v1": "0190a5e4-7b1c-7d2e-8f3a-1234567890b2"
+          },
+          "properties": {
+            "severity": "medium",
+            "findingStatus": "final",
+            "remediationStatus": "resolved",
+            "cwe": "CWE-79",
+            "cvss": {
+              "version": "4.0",
+              "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N",
+              "score": "5.3"
+            },
+            "tags": [
+              "remediation/resolved"
+            ]
+          }
+        },
+        {
+          "ruleId": "0190a5e4-7b1c-7d2e-8f3a-1234567890b3",
+          "ruleIndex": 2,
+          "kind": "fail",
+          "level": "note",
+          "message": {
+            "text": "Outdated TLS versions"
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "192.0.2.15",
+                  "kind": "ip",
+                  "properties": {
+                    "ports": "443"
+                  }
+                }
+              ]
+            }
+          ],
+          "fingerprints": {
+            "pentmaxFindingId/v1": "0190a5e4-7b1c-7d2e-8f3a-1234567890b3"
+          },
+          "properties": {
+            "severity": "low",
+            "findingStatus": "final",
+            "remediationStatus": "risk_accepted",
+            "tags": [
+              "remediation/risk_accepted"
+            ]
+          }
+        },
+        {
+          "ruleId": "0190a5e4-7b1c-7d2e-8f3a-1234567890b4",
+          "ruleIndex": 3,
+          "kind": "fail",
+          "level": "note",
+          "message": {
+            "text": "Version in a response header"
+          },
+          "fingerprints": {
+            "pentmaxFindingId/v1": "0190a5e4-7b1c-7d2e-8f3a-1234567890b4"
+          },
+          "properties": {
+            "severity": "info",
+            "findingStatus": "final",
+            "remediationStatus": "not_resolved",
+            "cwe": "CWE-999999",
+            "tags": [
+              "remediation/not_resolved"
+            ]
+          }
+        },
+        {
+          "ruleId": "0190a5e4-7b1c-7d2e-8f3a-1234567890b5",
+          "ruleIndex": 4,
+          "kind": "fail",
+          "level": "error",
+          "message": {
+            "text": "Stored script in comments"
+          },
+          "taxa": [
+            {
+              "id": "79",
+              "index": 0,
+              "toolComponent": {
+                "name": "CWE",
+                "index": 0
+              }
+            }
+          ],
+          "fingerprints": {
+            "pentmaxFindingId/v1": "0190a5e4-7b1c-7d2e-8f3a-1234567890b5"
+          },
+          "properties": {
+            "severity": "high",
+            "findingStatus": "final",
+            "remediationStatus": "retest_pending",
+            "cwe": "CWE-79",
+            "tags": [
+              "remediation/retest_pending"
+            ]
+          }
+        },
+        {
+          "ruleId": "0190a5e4-7b1c-7d2e-8f3a-1234567890b6",
+          "ruleIndex": 5,
+          "kind": "fail",
+          "level": "warning",
+          "message": {
+            "text": "Default password on an isolated test system"
+          },
+          "taxa": [
+            {
+              "id": "1392",
+              "index": 2,
+              "toolComponent": {
+                "name": "CWE",
+                "index": 0
+              }
+            }
+          ],
+          "fingerprints": {
+            "pentmaxFindingId/v1": "0190a5e4-7b1c-7d2e-8f3a-1234567890b6"
+          },
+          "properties": {
+            "severity": "medium",
+            "findingStatus": "final",
+            "remediationStatus": "open",
+            "cwe": "CWE-1392",
+            "cvss": {
+              "version": "3.1",
+              "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+              "score": "9.8"
+            },
+            "tags": [
+              "remediation/open"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

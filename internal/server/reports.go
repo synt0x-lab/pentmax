@@ -242,6 +242,7 @@ func (a *reportsAPI) generate(w http.ResponseWriter, r *http.Request, eid id.ID)
 		Options: report.Options{
 			IncludeAuthorizations: req.IncludeAuthorizations != nil && *req.IncludeAuthorizations,
 			FinalFindingsOnly:     finalOnly,
+			IncludeCWE:            req.IncludeCwe != nil && *req.IncludeCwe,
 		},
 		DOCX: req.Docx != nil && *req.Docx,
 	}
@@ -438,7 +439,7 @@ func apiReportVersion(v reports.Version) internalapi.ReportVersion {
 		Id: v.ID, Number: v.Number, Kind: internalapi.ReportKind(v.Kind),
 		Template:              internalapi.ReportVersionTemplate{VersionId: v.Template.VersionID, Name: v.Template.Name, Number: v.Template.Number},
 		Locale:                v.Locale,
-		IncludeAuthorizations: v.Options.IncludeAuthorizations, FinalFindingsOnly: v.Options.FinalFindingsOnly, Docx: v.DOCX,
+		IncludeAuthorizations: v.Options.IncludeAuthorizations, FinalFindingsOnly: v.Options.FinalFindingsOnly, IncludeCwe: v.Options.IncludeCWE, Docx: v.DOCX,
 		GeneratedAt: v.GeneratedAt, RequestedBy: internalapi.UserRef{Id: v.RequestedBy.ID, DisplayName: v.RequestedBy.Name},
 		Status: internalapi.ReportVersionStatus(v.Status), Findings: v.Findings,
 		Warnings: make([]internalapi.ReportVersionWarnings, 0, len(v.Warnings)), Approved: v.Approved,

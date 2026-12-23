@@ -4,6 +4,7 @@ package server
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -94,9 +95,9 @@ func (s *stack) portalKinds(t *testing.T, carol string, own, foreign, draft id.I
 	// Findings: a finding on both engagements, recorded in the
 	// published versions below, and one on the own engagement that only the
 	// unpublished version contains. The draft has none: a random ID.
-	const finding = `{"title":"Stored XSS","severity":"high","description":"Details."}`
+	const finding = `{"title":"Stored XSS","severity":"high","cwe":79,"description":"Details."}`
 	f := &portalKind{param: "findingId"}
-	f.own = s.created(t, s.admin, "/api/internal/engagements/"+own.String()+"/findings", finding)
+	f.own = s.findingFromVulnatrix(t, own)
 	f.foreign = s.created(t, s.admin, "/api/internal/engagements/"+foreign.String()+"/findings", finding)
 	f.body = map[string]string{http.MethodPost: `{"status":"fix_reported","note":"Fixed in 2.4.1."}`}
 	f.etag = func(t *testing.T) string {
@@ -143,7 +144,7 @@ func (s *stack) portalKinds(t *testing.T, carol string, own, foreign, draft id.I
 		}
 		code, out = s.do(t, carol, http.MethodGet, base, "", nil, "")
 		if code != http.StatusOK || strings.Contains(string(out), hidden.String()) || !strings.Contains(string(out), f.own.String()) ||
-			strings.Contains(string(out), "description") {
+			strings.Contains(string(out), "description") || strings.Contains(strings.ToLower(string(out)), "cwe") {
 			t.Errorf("finding list = %d %s", code, out)
 		}
 		// The client changed the remediation and nothing else.
@@ -259,6 +260,64 @@ func (s *stack) createdPortal(t *testing.T, token, target, body string) id.ID {
 	return v.ID
 }
 
+// vulnatrixCanary is in everything internal that a finding from Vulnatrix
+// carries: its ID, its release and its internal note. No portal response may
+// hold it.
+const vulnatrixCanary = "vxcanary"
+
+// findingFromVulnatrix imports a release with one finding and creates a finding
+// from its template.
+func (s *stack) findingFromVulnatrix(t *testing.T, eid id.ID) id.ID {
+	t.Helper()
+	dataset := `{"schemaVersion":"1.0.0","datasetVersion":"7.7.7-vxcanary","cweVersion":"5.0","findings":[{"id":"VX-VXCANARY-07",` +
+		`"title":"Stored XSS","summary":"Summary.","description":"Details.","impact":"I.","remediation":"R.",` +
+		`"references":[{"title":"CWE","url":"https://cwe.mitre.org/"}],"cwe":{"primary":79,"rationale":"vxcanary rationale"},` +
+		`"typicalCvss":{"vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N","rationale":"vxcanary typical"},` +
+		`"review":{"status":"approved"}}]}`
+	schema := `{"$schema":"https://json-schema.org/draft/2020-12/schema"}`
+	files, err := json.Marshal(map[string][]byte{
+		"dataset": []byte(dataset), "schema": []byte(schema),
+		"checksums": fmt.Appendf(nil, "%x  vulnatrix.json\n%x  vulnatrix.schema.json\n", sha256.Sum256([]byte(dataset)), sha256.Sum256([]byte(schema))),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := s.do(t, s.admin, http.MethodPost, "/api/internal/library/vulnatrix/import", "",
+		[]byte(`{"signature_confirmed":true,"items":[{"id":"VX-VXCANARY-07","action":"create","severity":"high"}],"files":`+string(files)+`}`), ""); code != http.StatusOK {
+		t.Fatalf("import = %d %s", code, out)
+	}
+	var list struct {
+		Items []struct {
+			ID          id.ID  `json:"id"`
+			VulnatrixID string `json:"vulnatrix_id"`
+		} `json:"items"`
+	}
+	code, out := s.do(t, s.admin, http.MethodGet, "/api/internal/library/templates", "", nil, "")
+	if code != http.StatusOK || json.Unmarshal(out, &list) != nil {
+		t.Fatalf("library = %d %s", code, out)
+	}
+	var tid id.ID
+	for _, it := range list.Items {
+		if it.VulnatrixID == "VX-VXCANARY-07" {
+			tid = it.ID
+		}
+	}
+	base := "/api/internal/engagements/" + eid.String() + "/findings"
+	fid := s.created(t, s.admin, base+"/from-template", `{"template_id":"`+tid.String()+`"}`)
+	// Internal users see all of it, so the portal check below is not empty.
+	if _, out := s.do(t, s.admin, http.MethodGet, base+"/"+fid.String(), "", nil, ""); bytes.Count(out, []byte("vxcanary")) != 3 ||
+		!bytes.Contains(out, []byte("VX-VXCANARY-07")) {
+		t.Fatalf("internal finding = %s", out)
+	}
+	// The SARIF export has the finding, but neither its origin nor the note.
+	sarif := "/api/internal/engagements/" + eid.String() + "/sarif?include_drafts=true"
+	if code, out := s.do(t, s.admin, http.MethodGet, sarif, "", nil, ""); code != http.StatusOK || !bytes.Contains(out, []byte(fid.String())) ||
+		bytes.Contains(bytes.ToLower(out), []byte("vxcanary")) || bytes.Contains(out, []byte("CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H")) {
+		t.Fatalf("SARIF export = %d %s", code, out)
+	}
+	return fid
+}
+
 var routeParam = regexp.MustCompile(`\{(\w+)\}`)
 
 // checkPortalRoutes runs the common checks on every route of every portal
@@ -266,7 +325,7 @@ var routeParam = regexp.MustCompile(`\{(\w+)\}`)
 // object). Own succeeds; foreign and missing answer the same 404, also as a
 // child of the own engagement; the draft and an internal account get 404;
 // changes need the current version (428, 412). No response carries a
-// foreign ID or a kind's secret.
+// foreign ID, a kind's secret or the Vulnatrix origin of a finding.
 func (s *stack) checkPortalRoutes(t *testing.T, carol string, own, foreign, draft id.ID, kinds map[string]*portalKind) {
 	t.Helper()
 	type route struct{ kind, method, path string }
@@ -373,6 +432,9 @@ func (s *stack) checkPortalRoutes(t *testing.T, carol string, own, foreign, draf
 			if bytes.Contains(out, []byte(leak)) {
 				t.Errorf("%s own response mentions %s: %.200s", pattern, leak, out)
 			}
+		}
+		if bytes.Contains(bytes.ToLower(out), []byte(vulnatrixCanary)) {
+			t.Errorf("%s shows where a finding comes from: %.200s", pattern, out)
 		}
 		if k.secret != "" && bytes.Contains(out, []byte(k.secret)) {
 			t.Errorf("%s returned the secret", pattern)

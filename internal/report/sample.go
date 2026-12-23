@@ -5,10 +5,10 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"reflect"
 	"time"
 
 	"github.com/synt0x-lab/pentmax/internal/markdown"
+	"github.com/synt0x-lab/pentmax/internal/validate"
 )
 
 // hostileMarkdown uses every node type of the tree and puts Typst, HTML and
@@ -69,6 +69,7 @@ func Sample(locale string, generatedAt time.Time) *Snapshot {
 	findings := []Finding{
 		{
 			Title: "SQL injection in the login form", Severity: "critical", SeveritySource: "cvss", CVSS: critical,
+			CWE:    &CWE{ID: 89, Name: "Improper Neutralization of Special Elements used in an SQL Command"},
 			Status: "final", Approved: true,
 			Description: md("The `username` parameter of `POST /login` is concatenated into a SQL query.\n\n" +
 				"![Error page with the database message](evidence:1)"),
@@ -97,6 +98,7 @@ func Sample(locale string, generatedAt time.Time) *Snapshot {
 		},
 		{
 			Title: "Session cookie without the Secure attribute", Severity: "medium", SeveritySource: "cvss", CVSS: medium,
+			CWE:    &CWE{ID: 614, Name: "Sensitive Cookie in HTTPS Session Without 'Secure' Attribute"},
 			Status: "final", Approved: false,
 			Description: md("The `session` cookie is sent without `Secure`."), Impact: md("The cookie can leak over plain HTTP."),
 			Recommendation: md("Set `Secure`, `HttpOnly` and `SameSite=Lax`."), References: empty,
@@ -138,7 +140,7 @@ func Sample(locale string, generatedAt time.Time) *Snapshot {
 	}
 	d := Data{
 		Schema: SchemaVersion, Kind: KindReport, GeneratedAt: At(generatedAt), Locale: locale,
-		Options: Options{IncludeAuthorizations: true},
+		Options: Options{IncludeAuthorizations: true, IncludeCWE: true},
 		Engagement: Engagement{
 			ID: sampleID(0), Name: "Sample web application test", State: "reporting",
 			Client: Client{Name: "Example Corp"}, Owner: Person{Name: "Alex Tester"},
@@ -158,7 +160,7 @@ func Sample(locale string, generatedAt time.Time) *Snapshot {
 		Findings: findings,
 		Summary:  Summary{Findings: len(findings), BySeverity: counts},
 	}
-	makeVisible(reflect.ValueOf(&d))
+	validate.MakeVisible(&d)
 	return &Snapshot{
 		Data:   d,
 		images: []imageRef{{path: "evidence/f1-e1.png", contentType: "image/png", content: sampleImage()}},
@@ -231,7 +233,7 @@ func RetestSample(locale string, generatedAt time.Time) *Snapshot {
 		Results: results,
 		Summary: RetestSummary{Findings: 3, Resolved: 1, NotResolved: 1, NotTested: 1},
 	}
-	makeVisible(reflect.ValueOf(&d))
+	validate.MakeVisible(&d)
 	return &Snapshot{
 		Retest: &d,
 		images: []imageRef{{path: "evidence/r1-f1-e1.png", contentType: "image/png", content: sampleImage()}},

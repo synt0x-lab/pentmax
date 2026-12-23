@@ -130,10 +130,11 @@ func limitSearch(l *ratelimit.Limiter, log *slog.Logger) func(string, http.Handl
 	}
 }
 
-// optional returns nil for "".
-func optional(s string) *string {
-	if s == "" {
+// optional returns nil for a zero value, so that the field is left out.
+func optional[T comparable](v T) *T {
+	var zero T
+	if v == zero {
 		return nil
 	}
-	return &s
+	return &v
 }

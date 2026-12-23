@@ -9,11 +9,14 @@
 //     in. Its translation cannot be deleted, so every template has text.
 //   - New translations use the configured report locales (reports.locales). A translation in a locale removed from the configuration
 //     can still be edited and deleted.
-//   - Severity and text follow the rules of findings (findings.NormalizeText); a template has no evidence, so Markdown that
+//   - Severity, CWE and text follow the rules of findings (findings.NormalizeText); a template has no evidence, so Markdown that
 //     references evidence is refused.
 //   - Every change of a template or of a translation increments the
 //     template's version; an unchanged save keeps it. Findings
 //     record the version they copied, and are never changed by the library.
+//   - Only an import (ImportVulnatrix) writes where a template comes from and
+//     its internal note. Both stay inside: they reach findings created from
+//     the template, never a report or the portal.
 //   - Every change is audited in its transaction, with IDs,
 //     locale codes and changed field names, never the text.
 package library
@@ -31,6 +34,7 @@ import (
 
 	"github.com/synt0x-lab/pentmax/internal/audit"
 	"github.com/synt0x-lab/pentmax/internal/cvss"
+	"github.com/synt0x-lab/pentmax/internal/cwe"
 	"github.com/synt0x-lab/pentmax/internal/db/store"
 	"github.com/synt0x-lab/pentmax/internal/findings"
 	"github.com/synt0x-lab/pentmax/internal/id"
@@ -92,10 +96,16 @@ type Summary struct {
 	Source   findings.Source
 	// CVSS is the scored vector, nil without one; its score is the stored
 	// one.
-	CVSS      *cvss.Score
-	Version   uint32
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	CVSS *cvss.Score
+	// CWE is the weakness the template describes, nil without one.
+	CWE *cwe.Entry
+	// VulnatrixID is the finding the template was imported from, empty for
+	// one that was not; Retired: a later release withdrew that finding.
+	VulnatrixID string
+	Retired     bool
+	Version     uint32
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // Translation is the text of a template in one locale.
@@ -103,8 +113,10 @@ type Translation struct {
 	Locale                                                 string
 	Title, Description, Impact, Recommendation, References string
 	Docs                                                   findings.Docs
-	UpdatedBy                                              Ref
-	UpdatedAt                                              time.Time
+	// SourceChanged: an import changed the en text after this was written.
+	SourceChanged bool
+	UpdatedBy     Ref
+	UpdatedAt     time.Time
 }
 
 // Template is a template with all its translations.
@@ -115,12 +127,22 @@ type Template struct {
 	// Translations are ordered by locale.
 	Translations         []Translation
 	CreatedBy, UpdatedBy Ref
+	// Vulnatrix is set for a template imported from Vulnatrix.
+	Vulnatrix *VulnatrixOrigin
 }
 
-// NewTemplate is the input of Create: the severity and the text in the
-// source locale.
-type NewTemplate struct {
+// Classification is the language-neutral part of a template, the input of
+// Update.
+type Classification struct {
 	Severity findings.SeverityInput
+	// CWE follows findings.SettleCWE: 0 is none, nil keeps the stored one.
+	CWE *int
+}
+
+// NewTemplate is the input of Create: the severity, the CWE and the text in
+// the source locale.
+type NewTemplate struct {
+	Classification
 	// Locale is the source locale; empty is findings.FallbackLocale.
 	Locale string
 	Text   findings.TextInput
@@ -168,7 +190,8 @@ func (s *Service) List(ctx context.Context) ([]Summary, error) {
 		}
 		out = append(out, Summary{
 			ID: r.ID, Title: r.Title, SourceLocale: r.SourceLocale, Locales: splitLocales(r.Locales.String),
-			Severity: findings.Severity(r.Severity), Source: findings.Source(r.SeveritySource), CVSS: score,
+			Severity: findings.Severity(r.Severity), Source: findings.Source(r.SeveritySource), CVSS: score, CWE: findings.StoredCWE(r.Cwe),
+			VulnatrixID: r.VulnatrixID.String, Retired: r.Retired,
 			Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		})
 	}
@@ -200,7 +223,8 @@ func get(ctx context.Context, q *store.Queries, viewer, tid id.ID) (Template, er
 	t := Template{
 		Summary: Summary{
 			ID: r.ID, SourceLocale: r.SourceLocale, Severity: findings.Severity(r.Severity),
-			Source: findings.Source(r.SeveritySource), CVSS: score,
+			Source: findings.Source(r.SeveritySource), CVSS: score, CWE: findings.StoredCWE(r.Cwe),
+			VulnatrixID: r.VulnatrixID.String, Retired: r.RetiredSince != "",
 			Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		},
 		SeverityReason: r.SeverityReason,
@@ -211,7 +235,8 @@ func get(ctx context.Context, q *store.Queries, viewer, tid id.ID) (Template, er
 		out := Translation{
 			Locale: tr.Locale, Title: tr.Title, Description: tr.Description, Impact: tr.Impact,
 			Recommendation: tr.Recommendation, References: tr.Refs,
-			UpdatedBy: Ref{ID: tr.UpdatedBy, Name: tr.UpdaterName}, UpdatedAt: tr.UpdatedAt,
+			SourceChanged: tr.SourceChanged,
+			UpdatedBy:     Ref{ID: tr.UpdatedBy, Name: tr.UpdaterName}, UpdatedAt: tr.UpdatedAt,
 		}
 		// Trees of an older format are made again; nothing is written on a read.
 		if tr.DocsVersion != markdown.Version || json.Unmarshal(tr.Docs, &out.Docs) != nil {
@@ -225,6 +250,9 @@ func get(ctx context.Context, q *store.Queries, viewer, tid id.ID) (Template, er
 		t.Translations = append(t.Translations, out)
 	}
 	t.Title = titleOf(t)
+	if t.Vulnatrix, err = vulnatrixOrigin(r, t); err != nil {
+		return Template{}, err
+	}
 	return t, nil
 }
 
@@ -255,14 +283,18 @@ func (s *Service) Create(ctx context.Context, a audit.Actor, in NewTemplate) (Te
 	if err != nil {
 		return Template{}, err
 	}
+	weakness, err := findings.SettleCWE(in.CWE, sql.NullInt32{})
+	if err != nil {
+		return Template{}, err
+	}
 	text, err := findings.NormalizeText(ctx, a.UserID, in.Text)
 	if err != nil {
 		return Template{}, err
 	}
-	return s.create(ctx, a, locale, sev, text, map[string]string{"origin": "library"})
+	return s.create(ctx, a, locale, sev, weakness, text, map[string]string{"origin": "library"})
 }
 
-// CreateFromFinding saves a finding's text and severity as a new template.
+// CreateFromFinding saves a finding's text, severity and CWE as a new template.
 // The finding is read through the caller's query scope; the
 // copy is in the engagement's report locale and has no affected assets
 // and no evidence. The finding's text may hold client data: the SPA warns
@@ -311,14 +343,14 @@ func (s *Service) CreateFromFinding(ctx context.Context, sc policy.InternalScope
 		}
 		return Template{}, err
 	}
-	return s.create(ctx, a, eng.ReportLocale, sev, text, map[string]string{
+	return s.create(ctx, a, eng.ReportLocale, sev, f.Cwe, text, map[string]string{
 		"origin": "finding", "engagement_id": eid.String(), "finding_id": fid.String(),
 		"finding_version": strconv.FormatUint(uint64(f.Version), 10),
 	})
 }
 
-func (s *Service) create(ctx context.Context, a audit.Actor, locale string, sev findings.SettledSeverity, text findings.Text,
-	details map[string]string,
+func (s *Service) create(ctx context.Context, a audit.Actor, locale string, sev findings.SettledSeverity, weakness sql.NullInt32,
+	text findings.Text, details map[string]string,
 ) (Template, error) {
 	tid, err := id.New()
 	if err != nil {
@@ -336,7 +368,7 @@ func (s *Service) create(ctx context.Context, a audit.Actor, locale string, sev 
 		vector, tenths := findings.CVSSColumns(sev.CVSS)
 		if err := q.CreateTemplate(ctx, store.CreateTemplateParams{
 			ID: tid, SourceLocale: locale, Severity: string(sev.Severity), CvssVector: vector, CvssTenths: tenths,
-			SeveritySource: string(sev.Source), SeverityReason: sev.Reason, CreatedBy: a.UserID, UpdatedBy: a.UserID,
+			SeveritySource: string(sev.Source), SeverityReason: sev.Reason, Cwe: weakness, CreatedBy: a.UserID, UpdatedBy: a.UserID,
 		}); err != nil {
 			return fmt.Errorf("creating template: %w", err)
 		}
@@ -355,9 +387,9 @@ func (s *Service) create(ctx context.Context, a audit.Actor, locale string, sev 
 	return out, err
 }
 
-// Update replaces the severity of a template last read at version.
-func (s *Service) Update(ctx context.Context, a audit.Actor, tid id.ID, version uint32, in findings.SeverityInput) (Template, error) {
-	sev, err := findings.SettleSeverity(in)
+// Update replaces the severity and the CWE of a template last read at version.
+func (s *Service) Update(ctx context.Context, a audit.Actor, tid id.ID, version uint32, in Classification) (Template, error) {
+	sev, err := findings.SettleSeverity(in.Severity)
 	if err != nil {
 		return Template{}, err
 	}
@@ -382,10 +414,17 @@ func (s *Service) Update(ctx context.Context, a audit.Actor, tid id.ID, version 
 				changed = append(changed, f.name)
 			}
 		}
+		weakness, err := findings.SettleCWE(in.CWE, before.Cwe)
+		if err != nil {
+			return err
+		}
+		if weakness != before.Cwe {
+			changed = append(changed, "cwe")
+		}
 		if len(changed) > 0 {
 			if err := q.UpdateTemplate(ctx, store.UpdateTemplateParams{
 				Severity: string(sev.Severity), CvssVector: vector, CvssTenths: tenths, SeveritySource: string(sev.Source),
-				SeverityReason: sev.Reason, UpdatedBy: a.UserID, ID: tid,
+				SeverityReason: sev.Reason, Cwe: weakness, UpdatedBy: a.UserID, ID: tid,
 			}); err != nil {
 				return fmt.Errorf("updating template: %w", err)
 			}
@@ -488,6 +527,39 @@ func (s *Service) DeleteTranslation(ctx context.Context, a audit.Actor, tid id.I
 			return fmt.Errorf("updating template version: %w", err)
 		}
 		record(a.Event(audit.ActionTemplateTranslationDelete, audit.OutcomeSuccess, tid, map[string]string{"locale": locale}))
+		out, err = get(ctx, q, a.UserID, tid)
+		return err
+	})
+	return out, err
+}
+
+// ClearSourceChanged records that the translation in locale matches the en text
+// again, for a template last read at version. A translation without the mark is
+// left as it is.
+func (s *Service) ClearSourceChanged(ctx context.Context, a audit.Actor, tid id.ID, version uint32, locale string) (Template, error) {
+	var out Template
+	err := s.inTx(ctx, func(q *store.Queries, record func(audit.Event)) error {
+		if _, err := lock(ctx, q, tid, version); err != nil {
+			return err
+		}
+		tr, err := q.GetTemplateTranslation(ctx, store.GetTemplateTranslationParams{TemplateID: tid, Locale: locale})
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("reading translation: %w", err)
+		}
+		if tr.SourceChanged {
+			if err := q.ClearTranslationSourceChanged(ctx, store.ClearTranslationSourceChangedParams{TemplateID: tid, Locale: locale}); err != nil {
+				return fmt.Errorf("updating translation: %w", err)
+			}
+			if err := q.TouchTemplate(ctx, store.TouchTemplateParams{UpdatedBy: a.UserID, ID: tid}); err != nil {
+				return fmt.Errorf("updating template version: %w", err)
+			}
+			record(a.Event(audit.ActionTemplateTranslationPut, audit.OutcomeSuccess, tid, map[string]string{
+				"locale": locale, "created": "false", "changed": "source_changed",
+			}))
+		}
 		out, err = get(ctx, q, a.UserID, tid)
 		return err
 	})

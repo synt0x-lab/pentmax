@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +27,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/render"
 	"github.com/synt0x-lab/pentmax/internal/render/rendertest"
 	"github.com/synt0x-lab/pentmax/internal/report/pdftext"
+	"github.com/synt0x-lab/pentmax/internal/validate"
 )
 
 // shown are texts the PDF must contain (whitespace aside) for the hostile
@@ -60,6 +60,7 @@ var shown = []string{
 	`evil[1].png #x`, `notes.txt #y`, `not shown (not an image)`,
 	`#{1+1}`,
 	`CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H`,
+	`#eval("cwe") $n$ <i>name</i>`,
 	`2026-11-19 10:00:00`, `2026-01-02 03:04:05`,
 	`[U+0007]`, `[U+202E]`,
 }
@@ -70,7 +71,7 @@ func hostileData() Data {
 	at := At(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	d := Data{
 		Schema: SchemaVersion, Kind: KindReport, GeneratedAt: At(time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)), Locale: "en",
-		Options: Options{IncludeAuthorizations: true},
+		Options: Options{IncludeAuthorizations: true, IncludeCWE: true},
 		Engagement: Engagement{
 			ID: "0b9e8a52-6a8c-4d43-9c2e-5f1d3b7a9e10", Name: `Acme #eval("x") <b>name</b>`, State: "reporting",
 			Client: Client{Name: "Client $math$ *x* _y_"}, Owner: Person{Name: "Owner @label"},
@@ -88,6 +89,7 @@ func hostileData() Data {
 				Version: "3.1", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", Score: "9.8", ScoreTenths: 98,
 				Rating: "critical", Kind: "base",
 			},
+			CWE:         &CWE{ID: 89, Name: `#eval("cwe") $n$ <i>name</i>`},
 			Description: tree, Impact: small, Recommendation: small, References: small,
 			Assets: []Asset{{Type: "other", Target: "#{1+1}", Ports: "", Coverage: "not_in_scope"}},
 			Evidence: []Evidence{
@@ -100,7 +102,7 @@ func hostileData() Data {
 		}},
 		Summary: Summary{Findings: 1, BySeverity: SeverityCounts{Critical: 1}},
 	}
-	makeVisible(reflect.ValueOf(&d))
+	validate.MakeVisible(&d)
 	return d
 }
 
@@ -513,6 +515,7 @@ func TestSchema(t *testing.T) {
 		"unsafe link":       {`"href":"https://example.com/a?b=c"`, `"href":"javascript:alert(1)"`},
 		"purged":            {`"state":"reporting"`, `"state":"purged"`},
 		"unknown option":    {`"include_authorizations":true`, `"include_authorizations":true,"notes":true`},
+		"CWE without id":    {`"cwe":{"id":89,`, `"cwe":{`},
 		"summary not a doc": {`"management_summary":{"type":"document"`, `"management_summary":{"type":"paragraph"`},
 	} {
 		if !bytes.Contains(b, []byte(edit[0])) {
@@ -525,26 +528,32 @@ func TestSchema(t *testing.T) {
 	}
 }
 
+// TestSchemaAcceptsOlderData: the data of versions made before a field was
+// added to schema 1 stays valid.
+func TestSchemaAcceptsOlderData(t *testing.T) {
+	t.Parallel()
+	d := hostileData()
+	d.Options.IncludeCWE, d.Findings[0].CWE = false, nil
+	b, err := MarshalData(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, added := range []string{`,"include_cwe":false`, `"cwe":null,`} {
+		if !bytes.Contains(b, []byte(added)) {
+			t.Fatalf("%s not in the data", added)
+		}
+		b = bytes.Replace(b, []byte(added), nil, 1)
+	}
+	if err := validateJSON(t, compileSchema(t), b); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestTreeFormatMatchesMarkdown(t *testing.T) {
 	t.Parallel()
 	if markdown.Version != TreeFormat {
 		t.Fatalf("markdown.Version = %d, the report schema documents tree format %d: write schema %d and bump SchemaVersion",
 			markdown.Version, TreeFormat, SchemaVersion+1)
-	}
-}
-
-func TestVisible(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[string]string{
-		"plain":                        "plain",
-		"tab\tand\nnewline":            "tab\tand\nnewline",
-		"bell\a esc\x1b":               "bell[U+0007] esc[U+001B]",
-		"rlo\u202e lrm\u200e c1\u0085": "rlo[U+202E] lrm[U+200E] c1[U+0085]",
-		"emoji 👩\u200d💻 zwj kept":      "emoji 👩\u200d💻 zwj kept",
-	} {
-		if got := visible(in); got != want {
-			t.Errorf("visible(%q) = %q, want %q", in, got, want)
-		}
 	}
 }
 

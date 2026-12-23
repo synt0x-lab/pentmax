@@ -154,6 +154,7 @@ func TestSnapshot(t *testing.T) {
 	crit := e.finding(t, findings.Input{
 		Title: "SQL injection", CVSS: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
 		Description: "The *id* parameter.", Impact: "Full database.", Recommendation: "Bind parameters.", References: "https://owasp.org/",
+		CWE:         new(89),
 		Assets:      []findings.AssetInput{{Type: "domain", Value: "app.example.com"}, {Type: "domain", Value: "admin.example.com"}},
 		Acknowledge: []string{findings.WarnAssetOutOfScope + "@1"}, Reason: secret + " acknowledgement",
 	})
@@ -172,6 +173,11 @@ func TestSnapshot(t *testing.T) {
 	must(t, err)
 	// A tree of another format is made again from the Markdown.
 	_, err = e.db.ExecContext(ctx, `UPDATE findings SET docs = '{}', docs_version = 0 WHERE id = ?`, low.ID)
+	must(t, err)
+
+	// Where a finding comes from and the note for its testers are internal.
+	_, err = e.db.ExecContext(ctx, `UPDATE findings SET vulnatrix_id = ?, vulnatrix_version = ?, vulnatrix_note = JSON_OBJECT('cwe', 89, 'cwe_rationale', ?)`,
+		"VX-"+secret, "1.0.0-"+secret, secret)
 	must(t, err)
 
 	at := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
@@ -255,6 +261,24 @@ func TestSnapshot(t *testing.T) {
 	must(t, err)
 	if len(without.Data.Authorizations) != 0 || without.Data.Options.IncludeAuthorizations {
 		t.Errorf("without the appendix: %+v", without.Data.Authorizations)
+	}
+
+	// The CWE is in the data only when the version asks for it.
+	if without.Data.Findings[0].CWE != nil || strings.Contains(string(data), "SQL Command") {
+		t.Errorf("a CWE without the option: %+v", without.Data.Findings[0].CWE)
+	}
+	withCWE, err := b.Snapshot(ctx, e.all, e.eid, at, Options{IncludeCWE: true})
+	must(t, err)
+	if w := withCWE.Data.Findings[0].CWE; w == nil || w.ID != 89 || !strings.Contains(w.Name, "SQL Command") || withCWE.Data.Findings[1].CWE != nil {
+		t.Errorf("with the option: %+v, %+v", w, withCWE.Data.Findings[1].CWE)
+	}
+	data, err = MarshalData(withCWE.Data)
+	must(t, err)
+	if n := strings.Count(string(data), secret); n != 1 || strings.Contains(string(data), "VX-") {
+		t.Errorf("the data with CWE holds %d secrets, want only the severity reason", n)
+	}
+	if err := validateJSON(t, compileSchema(t), data); err != nil {
+		t.Errorf("schema with CWE: %v", err)
 	}
 
 	// The bundle carries the rendition, never the original.

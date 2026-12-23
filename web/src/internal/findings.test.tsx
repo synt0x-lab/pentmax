@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { bodiesOf, json, problem, stubApi, type Handler } from "../shared/test-api";
 import type { CVSSScore, Finding, FindingSummary, MarkdownNode } from "./api/client";
-import { FindingsSection, findingErrorMessage, severityInput } from "./findings";
+import { FindingsSection, findingErrorMessage, findingReasonText, severityInput } from "./findings";
 
 const gID = "0190a5e4-7b1c-7d2e-8f3a-1234567890e1";
 const fID = "0190a5e4-7b1c-7d2e-8f3a-1234567890f1";
@@ -78,6 +78,10 @@ const ifMatchOf = (fetchMock: ReturnType<typeof stubApi>, key: string) =>
     .filter((r) => `${r.method} ${new URL(r.url).pathname}` === key)
     .map((r) => r.headers.get("If-Match"));
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("findings section", () => {
   it("lists findings and shows one with its content as text", async () => {
     const { container } = renderFindings();
@@ -92,6 +96,32 @@ describe("findings section", () => {
     expect(within(assets).getByText("Out of scope (acknowledged)")).toBeDefined();
     expect(within(assets).getByText("In scope")).toBeDefined();
     expect(within(assets).getByText("ports 443")).toBeDefined();
+  });
+
+  it("shows the CWE and sends only a change of it", async () => {
+    const cwe = { id: 20, name: "Improper Input Validation", warnings: ["discouraged"] };
+    const { fetchMock } = renderFindings({
+      [`GET ${base}`]: () => json(200, { items: [{ ...summary, cwe }], cvss_default_version: "3.1", review_required: false }),
+      [`GET ${base}/${fID}`]: () => json(200, { ...finding, assets: [], cwe }),
+      "GET /api/internal/cwe": () => json(200, { version: "5.0", items: [cwe] }),
+      [`PUT ${base}/${fID}`]: () => json(200, { ...finding, cwe }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: summary.title }));
+    const article = await screen.findByRole("article", { name: summary.title });
+    expect(within(within(article).getByRole("region", { name: "CWE" })).getByText(/MITRE discourages/)).toBeDefined();
+    for (const change of [false, true]) {
+      fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      const form = await screen.findByRole("form", { name: "Edit finding" });
+      if (change) {
+        fireEvent.click(within(form).getByRole("button", { name: "Remove CWE" }));
+      }
+      fireEvent.click(within(form).getByRole("button", { name: "Save finding" }));
+      await screen.findByRole("status");
+    }
+    const [same, cleared] = (await bodiesOf(fetchMock, `PUT ${base}/${fID}`)) as { cwe?: number }[];
+    expect(same).not.toHaveProperty("cwe");
+    expect(cleared?.cwe).toBe(0);
+    expect(findingReasonText("cwe", "unknown_cwe")).toContain("does not have that CWE number");
   });
 
   it("acknowledges assets outside the scope with a reason", async () => {
@@ -326,9 +356,38 @@ describe("findings and the library", () => {
     ],
   };
 
+  const translation = (locale: string, sourceChanged = false) => ({
+    locale,
+    title: `SQL injection (${locale})`,
+    description: "",
+    impact: "",
+    recommendation: "",
+    references: "",
+    docs: finding.docs,
+    source_changed: sourceChanged,
+    updated_by: finding.updated_by,
+    updated_at: t,
+  });
+  const template = {
+    ...templates.items[0],
+    severity_reason: "",
+    created_by: finding.created_by,
+    updated_by: finding.updated_by,
+    translations: [translation("en")],
+  };
+  const templateURL = `GET /api/internal/library/templates/${tplID}`;
+  const origin = {
+    id: "VX-SQLI-01",
+    version: "0.3.0",
+    local_edit: false,
+    note: { cwe: 89, cwe_unknown: false, cwe_rationale: "", cwe_related: [] },
+    retired: { since: "0.3.0", reason: "Split into two findings.", replaced_by: "VX-SQLI-02" },
+  };
+
   it("adds a finding from a template and shows the translation mark", async () => {
     const { fetchMock } = renderFindings({
       "GET /api/internal/library/templates": () => json(200, templates),
+      [templateURL]: () => json(200, template),
       [`POST ${base}/from-template`]: () => json(201, copy),
       [`GET ${base}/${fID}`]: () => json(200, copy),
     });
@@ -339,6 +398,106 @@ describe("findings and the library", () => {
     const article = await screen.findByRole("article", { name: copy.title });
     expect(within(article).getByText("Needs translation")).toBeDefined();
     expect(within(article).getByText(/from library template version 2 \(en\)/)).toBeDefined();
+  });
+
+  it("warns before it copies a withdrawn template, with the reason and the successor", async () => {
+    const successor = { ...templates.items[0], id: "0190a5e4-7b1c-7d2e-8f3a-1234567890c2", title: "Blind SQL injection", vulnatrix_id: "VX-SQLI-02" };
+    const { fetchMock } = renderFindings({
+      "GET /api/internal/library/templates": () => json(200, { items: [...templates.items, successor] }),
+      [templateURL]: () => json(200, { ...template, vulnatrix: origin }),
+      [`POST ${base}/from-template`]: () => json(201, copy),
+      [`GET ${base}/${fID}`]: () => json(200, copy),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Add from library" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use template “SQL injection”" }));
+    const warning = await screen.findByRole("alertdialog", { name: "Check before you use “SQL injection”" });
+    expect(warning.textContent).toContain("withdrew this finding in version 0.3.0: Split into two findings.");
+    expect(warning.textContent).toContain("Its successor is VX-SQLI-02, in the library as “Blind SQL injection”.");
+    // Nothing is copied until the user says so, and going back copies nothing.
+    fireEvent.click(within(warning).getByRole("button", { name: "Choose another template" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use template “SQL injection”" }));
+    const again = await screen.findByRole("alertdialog");
+    expect(await bodiesOf(fetchMock, `POST ${base}/from-template`)).toEqual([]);
+    fireEvent.click(within(again).getByRole("button", { name: "Use it anyway" }));
+    await screen.findByRole("article", { name: copy.title });
+    expect(await bodiesOf(fetchMock, `POST ${base}/from-template`)).toEqual([{ template_id: tplID }]);
+  });
+
+  it("warns about an outdated translation only when that one is copied", async () => {
+    // The report language of the engagement is English, so the German text does not matter.
+    const { fetchMock } = renderFindings({
+      "GET /api/internal/library/templates": () => json(200, templates),
+      [templateURL]: () => json(200, { ...template, translations: [translation("de", true), translation("en")] }),
+      [`POST ${base}/from-template`]: () => json(201, copy),
+      [`GET ${base}/${fID}`]: () => json(200, copy),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Add from library" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use template “SQL injection”" }));
+    await screen.findByRole("article", { name: copy.title });
+    expect(await bodiesOf(fetchMock, `POST ${base}/from-template`)).toHaveLength(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("copies nothing when the template cannot be checked", async () => {
+    const { fetchMock } = renderFindings({
+      "GET /api/internal/library/templates": () => json(200, templates),
+      [templateURL]: () => problem(503),
+      [`POST ${base}/from-template`]: () => json(201, copy),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Add from library" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use template “SQL injection”" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("nothing was added");
+    expect(await bodiesOf(fetchMock, `POST ${base}/from-template`)).toEqual([]);
+  });
+
+  it("says what the SARIF export holds, and leaves drafts out unless asked", async () => {
+    const asked: (string | null)[] = [];
+    const saved: string[] = [];
+    URL.createObjectURL = vi.fn(() => "blob:sarif");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    renderFindings({
+      [`GET /api/internal/engagements/${gID}/sarif`]: (req) => {
+        asked.push(new URL(req.url).searchParams.get("include_drafts"));
+        return new Response("{}", { headers: { "Content-Disposition": `attachment; filename="findings-${gID}.sarif"` } });
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Export SARIF" }));
+    const panel = await screen.findByRole("region", { name: "Export as SARIF" });
+    expect(panel.textContent).toContain("The file holds client data");
+    const button = within(panel).getByRole("button", { name: "Download SARIF" });
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(saved).toEqual([`findings-${gID}.sarif`]);
+    });
+    fireEvent.click(within(panel).getByRole("checkbox", { name: /Include findings that are not final/ }));
+    expect(panel.textContent).toContain("1 finding");
+    await waitFor(() => {
+      expect((button as HTMLButtonElement).disabled).toBe(false);
+    });
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(saved).toHaveLength(2);
+    });
+    expect(asked).toEqual(["false", "true"]);
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  it("says why there is no SARIF file", async () => {
+    let answer = () => problem(409, "export_too_large");
+    renderFindings({ [`GET /api/internal/engagements/${gID}/sarif`]: () => answer() });
+    fireEvent.click(await screen.findByRole("button", { name: "Export SARIF" }));
+    const button = await screen.findByRole("button", { name: "Download SARIF" });
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toContain("too much text for one SARIF file");
+    answer = () => problem(500);
+    await waitFor(() => {
+      expect((button as HTMLButtonElement).disabled).toBe(false);
+    });
+    fireEvent.click(button);
+    expect((await screen.findByText(/could not be exported/)).getAttribute("role")).toBe("alert");
   });
 
   it("clears the translation mark in the editor", async () => {

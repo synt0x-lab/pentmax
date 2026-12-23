@@ -9,6 +9,7 @@ import (
 
 	"github.com/synt0x-lab/pentmax/internal/cvss"
 	"github.com/synt0x-lab/pentmax/internal/findings"
+	"github.com/synt0x-lab/pentmax/internal/markdown"
 	"github.com/synt0x-lab/pentmax/internal/scope"
 )
 
@@ -189,7 +190,7 @@ func (f *draft) finding() Finding {
 	if len(f.others) > 0 {
 		list := newSection(findings.MaxMarkdown/3, "hosts")
 		for _, o := range f.others {
-			list.add("- " + escapeInline(o))
+			list.add("- " + markdown.EscapeInline(o))
 		}
 		desc.add("**Further affected hosts**\n\n" + strings.ReplaceAll(list.String(), "\n\n", "\n"))
 	}

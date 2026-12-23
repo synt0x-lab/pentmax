@@ -13,6 +13,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/id"
 	"github.com/synt0x-lab/pentmax/internal/library"
 	"github.com/synt0x-lab/pentmax/internal/policy"
+	"github.com/synt0x-lab/pentmax/internal/vulnatrix"
 )
 
 // Problem codes of the finding library.
@@ -30,10 +31,13 @@ type LibraryAdmin interface {
 	Get(ctx context.Context, viewer, tid id.ID) (library.Template, error)
 	Create(ctx context.Context, a audit.Actor, in library.NewTemplate) (library.Template, error)
 	CreateFromFinding(ctx context.Context, sc policy.InternalScope, a audit.Actor, eid, fid id.ID) (library.Template, error)
-	Update(ctx context.Context, a audit.Actor, tid id.ID, version uint32, in findings.SeverityInput) (library.Template, error)
+	Update(ctx context.Context, a audit.Actor, tid id.ID, version uint32, in library.Classification) (library.Template, error)
 	PutTranslation(ctx context.Context, a audit.Actor, tid id.ID, version uint32, locale string, in findings.TextInput) (library.Template, error)
 	DeleteTranslation(ctx context.Context, a audit.Actor, tid id.ID, version uint32, locale string) (library.Template, error)
+	ClearSourceChanged(ctx context.Context, a audit.Actor, tid id.ID, version uint32, locale string) (library.Template, error)
 	Delete(ctx context.Context, a audit.Actor, tid id.ID, version uint32) error
+	PreviewVulnatrix(ctx context.Context, a audit.Actor, f vulnatrix.Files) (library.VulnatrixPreview, error)
+	ImportVulnatrix(ctx context.Context, a audit.Actor, in library.VulnatrixImport) (library.VulnatrixResult, error)
 }
 
 // noLibrary is used without a database (unit tests): the library is empty
@@ -56,7 +60,7 @@ func (noLibrary) CreateFromFinding(context.Context, policy.InternalScope, audit.
 	return library.Template{}, findings.ErrNotFound
 }
 
-func (noLibrary) Update(context.Context, audit.Actor, id.ID, uint32, findings.SeverityInput) (library.Template, error) {
+func (noLibrary) Update(context.Context, audit.Actor, id.ID, uint32, library.Classification) (library.Template, error) {
 	return library.Template{}, library.ErrNotFound
 }
 
@@ -72,8 +76,21 @@ func (noLibrary) Delete(context.Context, audit.Actor, id.ID, uint32) error {
 	return library.ErrNotFound
 }
 
+func (noLibrary) ClearSourceChanged(context.Context, audit.Actor, id.ID, uint32, string) (library.Template, error) {
+	return library.Template{}, library.ErrNotFound
+}
+
+func (noLibrary) PreviewVulnatrix(context.Context, audit.Actor, vulnatrix.Files) (library.VulnatrixPreview, error) {
+	return library.VulnatrixPreview{}, &vulnatrix.FileError{File: vulnatrix.ChecksumsFile, Reason: vulnatrix.ReasonEmpty}
+}
+
+func (noLibrary) ImportVulnatrix(context.Context, audit.Actor, library.VulnatrixImport) (library.VulnatrixResult, error) {
+	return library.VulnatrixResult{}, &vulnatrix.FileError{File: vulnatrix.ChecksumsFile, Reason: vulnatrix.ReasonEmpty}
+}
+
 // libraryAPI implements the library routes. They are open to internal
-// users, except the deletion of a template (admins, by route policy).
+// users, except the deletion of a template and the import from Vulnatrix
+// (admins, by route policy).
 type libraryAPI struct {
 	library LibraryAdmin
 	log     *slog.Logger
@@ -112,8 +129,10 @@ func (a *libraryAPI) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := library.NewTemplate{
-		Severity: findings.SeverityInput{CVSS: deref(req.Cvss), Reason: deref(req.SeverityReason)},
-		Locale:   deref(req.Locale),
+		Classification: library.Classification{
+			Severity: findings.SeverityInput{CVSS: deref(req.Cvss), Reason: deref(req.SeverityReason)}, CWE: req.Cwe,
+		},
+		Locale: deref(req.Locale),
 		Text: findings.TextInput{
 			Title: req.Title, Description: deref(req.Description), Impact: deref(req.Impact),
 			Recommendation: deref(req.Recommendation), References: deref(req.References),
@@ -135,9 +154,11 @@ func (a *libraryAPI) update(w http.ResponseWriter, r *http.Request, tid id.ID, i
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	in := findings.SeverityInput{CVSS: deref(req.Cvss), Reason: deref(req.SeverityReason)}
+	in := library.Classification{
+		Severity: findings.SeverityInput{CVSS: deref(req.Cvss), Reason: deref(req.SeverityReason)}, CWE: req.Cwe,
+	}
 	if req.Severity != nil {
-		in.Severity = string(*req.Severity)
+		in.Severity.Severity = string(*req.Severity)
 	}
 	t, err := a.library.Update(r.Context(), actorOf(r), tid, version, in)
 	a.respond(w, r, http.StatusOK, t, err)
@@ -186,6 +207,18 @@ func (a *libraryAPI) deleteTranslation(w http.ResponseWriter, r *http.Request, t
 	a.respond(w, r, http.StatusOK, t, err)
 }
 
+func (a *libraryAPI) clearSourceChanged(w http.ResponseWriter, r *http.Request, tid id.ID, locale string, ifMatch *string) {
+	if !validLocaleParam(w, r, locale) {
+		return
+	}
+	version, ok := requireVersion(w, r, ifMatch)
+	if !ok {
+		return
+	}
+	t, err := a.library.ClearSourceChanged(r.Context(), actorOf(r), tid, version, locale)
+	a.respond(w, r, http.StatusOK, t, err)
+}
+
 // saveFinding saves a finding as a template, through the caller's scope.
 func (a *libraryAPI) saveFinding(w http.ResponseWriter, r *http.Request, eid, fid id.ID) {
 	sc, ok := scopeOf(w, r)
@@ -219,6 +252,7 @@ func (a *libraryAPI) respond(w http.ResponseWriter, r *http.Request, status int,
 func (a *libraryAPI) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var fe *library.FieldError
 	switch {
+	case writeVulnatrixError(w, r, err):
 	case errors.As(err, &fe):
 		writeProblemDetails(w, r, problem{
 			Status: http.StatusBadRequest, Code: codeInvalidField, Field: fe.Field, Reason: fe.Reason,
@@ -255,7 +289,8 @@ func apiTemplateSummary(s library.Summary) internalapi.TemplateSummary {
 	return internalapi.TemplateSummary{
 		Id: s.ID, Title: s.Title, SourceLocale: s.SourceLocale, Locales: nonNil(s.Locales),
 		Severity: internalapi.Severity(s.Severity), SeveritySource: internalapi.SeveritySource(s.Source),
-		Cvss: apiCVSSOrNil(s.CVSS), Version: int(s.Version), CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
+		Cvss: apiCVSSOrNil(s.CVSS), Cwe: apiCWE(s.CWE), Version: int(s.Version), CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
+		VulnatrixId: optional(s.VulnatrixID), Retired: optional(s.Retired),
 	}
 }
 
@@ -269,16 +304,18 @@ func apiTemplate(t library.Template) internalapi.Template {
 				Description: tr.Docs.Description, Impact: tr.Docs.Impact,
 				Recommendation: tr.Docs.Recommendation, References: tr.Docs.References,
 			},
-			UpdatedBy: internalapi.UserRef{Id: tr.UpdatedBy.ID, DisplayName: tr.UpdatedBy.Name}, UpdatedAt: tr.UpdatedAt,
+			SourceChanged: tr.SourceChanged,
+			UpdatedBy:     internalapi.UserRef{Id: tr.UpdatedBy.ID, DisplayName: tr.UpdatedBy.Name}, UpdatedAt: tr.UpdatedAt,
 		})
 	}
 	return internalapi.Template{
 		Id: t.ID, Title: t.Title, SourceLocale: t.SourceLocale, Locales: nonNil(t.Locales),
 		Severity: internalapi.Severity(t.Severity), SeveritySource: internalapi.SeveritySource(t.Source),
-		SeverityReason: t.SeverityReason, Cvss: apiCVSSOrNil(t.CVSS),
+		SeverityReason: t.SeverityReason, Cvss: apiCVSSOrNil(t.CVSS), Cwe: apiCWE(t.CWE),
 		Version: int(t.Version), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Translations: trs,
 		CreatedBy: internalapi.UserRef{Id: t.CreatedBy.ID, DisplayName: t.CreatedBy.Name},
 		UpdatedBy: internalapi.UserRef{Id: t.UpdatedBy.ID, DisplayName: t.UpdatedBy.Name},
+		Vulnatrix: apiTemplateVulnatrix(t.Vulnatrix),
 	}
 }
 

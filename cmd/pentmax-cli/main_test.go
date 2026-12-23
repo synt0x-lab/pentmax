@@ -91,7 +91,7 @@ func runEnv(t *testing.T, env map[string]string, stdin string, args ...string) o
 }
 
 const findingJSON = `{"id":"` + findingID + `","title":"SQL injection","version":3,"status":"draft",
- "severity":"high","severity_source":"manual","severity_reason":"","cvss":null,
+ "severity":"high","severity_source":"manual","severity_reason":"","cvss":null,"cwe":{"id":89,"name":"SQL Injection","warnings":[]},
  "description":"desc","impact":"imp","recommendation":"rec","references":"",
  "assets":[{"type":"host","value":"db.example.test","ports":"3306","coverage":"in_scope","acknowledged":false}]}`
 
@@ -165,8 +165,50 @@ func TestCreateFinding(t *testing.T) {
 			t.Errorf("%s = %s, want %s", k, got, exp)
 		}
 	}
-	if _, ok := body["cvss"]; ok {
-		t.Error("cvss sent without -cvss")
+	for _, k := range []string{"cvss", "cwe"} {
+		if _, ok := body[k]; ok {
+			t.Errorf("%s sent without -%s", k, k)
+		}
+	}
+}
+
+func TestExportFindings(t *testing.T) {
+	const file = "{\n  \"version\": \"2.1.0\"\n}\n"
+	f, url := newFake(t, map[string]http.HandlerFunc{
+		"GET /api/internal/engagements/" + engagementID + "/sarif": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/sarif+json")
+			_, _ = io.WriteString(w, file)
+		},
+	})
+	r := runCLI(t, url, "", "findings", "export", engagementID)
+	if r.code != exitOK || r.out != file {
+		t.Fatalf("code %d, output %q: %s", r.code, r.out, r.errOut)
+	}
+	if q := f.requests[0].query; q != "include_drafts=false" {
+		t.Errorf("query = %q", q)
+	}
+
+	// An existing file that others can read is replaced by a private one.
+	path := filepath.Join(t.TempDir(), "findings.sarif")
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil { //nolint:gosec // the point of the test
+		t.Fatal(err)
+	}
+	r = runCLI(t, url, "", "findings", "export", engagementID, "-drafts", "-output", path)
+	if r.code != exitOK || r.out != "" || !strings.Contains(r.errOut, "client data") {
+		t.Fatalf("code %d, output %q: %s", r.code, r.out, r.errOut)
+	}
+	if q := f.requests[1].query; q != "include_drafts=true" {
+		t.Errorf("query = %q", q)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != file {
+		t.Errorf("file = %q, %v", b, err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, %v", fi.Mode(), err)
+	}
+	if r := runCLI(t, url, "", "findings", "export", engagementID, "-output", filepath.Join(path, "no-directory")); r.code != exitError {
+		t.Errorf("unwritable output: code %d", r.code)
 	}
 }
 
@@ -176,6 +218,8 @@ func TestCreateFindingRefusals(t *testing.T) {
 		"no title":            {"findings", "create", engagementID},
 		"acknowledge alone":   {"findings", "create", engagementID, "-title", "x", "-acknowledge", "a"},
 		"unknown -from field": {"findings", "create", engagementID, "-from", "-"},
+		"bad CWE":             {"findings", "create", engagementID, "-title", "x", "-cwe", "XSS"},
+		"negative CWE":        {"findings", "create", engagementID, "-title", "x", "-cwe", "-79"},
 		"bad identifier":      {"findings", "create", "nope", "-title", "x"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -210,6 +254,10 @@ func TestUpdateFinding(t *testing.T) {
 	if assets, _ := json.Marshal(body["assets"]); string(assets) != `[{"ports":"3306","type":"host","value":"db.example.test"}]` {
 		t.Errorf("assets: %s", assets)
 	}
+	// The server keeps a CWE that is not sent.
+	if _, ok := body["cwe"]; ok {
+		t.Errorf("cwe sent without -cwe: %s", put.body)
+	}
 
 	// A stale version is refused before anything is sent.
 	n := len(f.requests)
@@ -222,6 +270,37 @@ func TestUpdateFinding(t *testing.T) {
 	}
 	if r := runCLI(t, url, "", "findings", "update", engagementID, findingID, "-impact", "x"); r.code != exitUsage {
 		t.Errorf("without -version: code %d", r.code)
+	}
+}
+
+func TestFindingCWE(t *testing.T) {
+	path := "/api/internal/engagements/" + engagementID + "/findings/" + findingID
+	f, url := newFake(t, map[string]http.HandlerFunc{
+		"GET " + path: jsonReply(200, findingJSON),
+		"PUT " + path: jsonReply(200, findingJSON),
+	})
+	for _, c := range []struct {
+		from string
+		args []string
+		want float64
+	}{
+		{"", []string{"-cwe", "79"}, 79},
+		{"", []string{"-cwe", "cwe-79"}, 79},
+		{"", []string{"-cwe", ""}, 0},
+		{`{"cwe":352}`, []string{"-from", "-"}, 352},
+		{`{"cwe":352}`, []string{"-from", "-", "-cwe", "CWE-79"}, 79},
+	} {
+		args := append([]string{"findings", "update", engagementID, findingID, "-version", "3"}, c.args...)
+		if r := runCLI(t, url, c.from, args...); r.code != exitOK {
+			t.Fatalf("%q: code %d: %s", c.args, r.code, r.errOut)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(f.requests[len(f.requests)-1].body, &body); err != nil {
+			t.Fatal(err)
+		}
+		if body["cwe"] != c.want {
+			t.Errorf("%q: cwe = %v, want %v", c.args, body["cwe"], c.want)
+		}
 	}
 }
 

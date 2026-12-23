@@ -95,8 +95,8 @@ func TestSearchStaysInScope(t *testing.T) {
 	}
 	lib := library.New(library.Options{DB: pool, Audit: rec, Locales: []string{"en"}})
 	tpl, err := lib.Create(ctx, ada, library.NewTemplate{
-		Severity: findings.SeverityInput{Severity: "medium"},
-		Text:     findings.TextInput{Title: "Generic quuxbarion leak", Recommendation: "Rotate the quuxbarion keys."},
+		Classification: library.Classification{Severity: findings.SeverityInput{Severity: "medium"}},
+		Text:           findings.TextInput{Title: "Generic quuxbarion leak", Recommendation: "Rotate the quuxbarion keys."},
 	})
 	if err != nil {
 		t.Fatal(err)

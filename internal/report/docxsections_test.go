@@ -145,10 +145,16 @@ func TestDOCXWithoutSectionsIsUnchanged(t *testing.T) {
 		sum := sha256.Sum256(b.Files[render.EntryDOCX])
 		return hex.EncodeToString(sum[:])
 	}
+	// The hashes are older than the CWE, which is left out without its option.
+	withoutCWE := func() *Snapshot {
+		s := hostileSnapshot(t)
+		s.Data.Options.IncludeCWE, s.Data.Findings[0].CWE = false, nil
+		return s
+	}
 	retest := RetestSample("en", time.Unix(1_700_000_000, 0))
 	for name, got := range map[string][2]string{
-		"report":                   {hash(hostileSnapshot(t), def), docxHashReport},
-		"report, empty sections":   {hash(hostileSnapshot(t), withManifest(t, def, `{"format":1,"name":"a","title":"A","data_schema":1,"docx_sections":[]}`)), docxHashReport},
+		"report":                   {hash(withoutCWE(), def), docxHashReport},
+		"report, empty sections":   {hash(withoutCWE(), withManifest(t, def, `{"format":1,"name":"a","title":"A","data_schema":1,"docx_sections":[]}`)), docxHashReport},
 		"retest":                   {hash(retest, rt), docxHashRetest},
 		"retest, without manifest": {hash(retest, withManifest(t, rt, `{"format":1,"name":"a","title":"A","data_schema":1,"kind":"retest"}`)), docxHashRetest},
 	} {

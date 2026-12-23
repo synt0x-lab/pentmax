@@ -22,7 +22,7 @@ Owner: #wrap(data.engagement.owner.name)
 
 Team: #data.engagement.team.map(p => wrap(p.name)).join(", ")
 
-Options: #data.options.include_authorizations #data.options.final_findings_only
+Options: #data.options.include_authorizations #data.options.final_findings_only #data.options.include_cwe
 
 Management summary:
 #doc(data.management_summary)
@@ -48,6 +48,7 @@ Summary: #data.summary.findings findings, #data.summary.by_severity.critical cri
   Severity #f.severity (#f.severity_source) #wrap(f.severity_reason) #f.status #if f.approved [approved]
 
   #if f.cvss != none [CVSS #f.cvss.version #wrap(f.cvss.vector) #f.cvss.score #f.cvss.rating #f.cvss.kind]
+  #if f.cwe != none [CWE #f.cwe.id #wrap(f.cwe.name)]
 
   #for a in f.assets [
     Asset: #a.type #wrap(a.target) #wrap(a.ports) #a.coverage

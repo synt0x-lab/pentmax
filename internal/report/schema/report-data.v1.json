@@ -12,13 +12,14 @@
     "generated_at": { "$ref": "#/$defs/time" },
     "locale": { "type": "string", "minLength": 2, "maxLength": 35 },
     "options": {
-      "description": "Choices made for this report version. Without include_authorizations, authorizations is empty; with final_findings_only, findings holds final findings only.",
+      "description": "Choices made for this report version. Without include_authorizations, authorizations is empty; with final_findings_only, findings holds final findings only; without include_cwe, the cwe of every finding is null. include_cwe is missing in the data of versions made before the option existed.",
       "type": "object",
       "additionalProperties": false,
       "required": ["include_authorizations", "final_findings_only"],
       "properties": {
         "include_authorizations": { "type": "boolean" },
-        "final_findings_only": { "type": "boolean" }
+        "final_findings_only": { "type": "boolean" },
+        "include_cwe": { "type": "boolean" }
       }
     },
     "management_summary": {
@@ -147,6 +148,21 @@
         "severity": { "$ref": "#/$defs/severity" },
         "severity_source": { "enum": ["cvss", "manual"] },
         "severity_reason": { "type": "string" },
+        "cwe": {
+          "description": "null without include_cwe and for a finding without one; missing in older data. The name is empty when the CWE List Pentmax is pinned to does not have the id.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "name"],
+              "properties": {
+                "id": { "type": "integer", "minimum": 1 },
+                "name": { "type": "string" }
+              }
+            }
+          ]
+        },
         "cvss": {
           "oneOf": [
             { "type": "null" },

@@ -93,6 +93,8 @@ func TestAllowedFor(t *testing.T) {
 		{kindProgram, "AGPL-3.0-only", false},
 		{kindContent, "CC-BY-SA-4.0", true},
 		{kindContent, "MIT", true},
+		{kindContent, "LicenseRef-MITRE-CWE", true},
+		{kindNpm, "LicenseRef-MITRE-CWE", false},
 		{kindContent, "CC-BY-NC-4.0", false},
 		{kindGoModule, "CC-BY-SA-4.0", false},
 	}

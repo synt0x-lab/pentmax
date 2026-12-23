@@ -11,6 +11,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/audit"
 	"github.com/synt0x-lab/pentmax/internal/config"
 	"github.com/synt0x-lab/pentmax/internal/cvss"
+	"github.com/synt0x-lab/pentmax/internal/cwe"
 	"github.com/synt0x-lab/pentmax/internal/findings"
 	"github.com/synt0x-lab/pentmax/internal/id"
 	"github.com/synt0x-lab/pentmax/internal/identity"
@@ -44,6 +45,7 @@ func (f *fakeFindings) finding() findings.Finding {
 	return findings.Finding{
 		Summary: findings.Summary{
 			ID: scopedItem, Title: xssTitle, Severity: findings.SeverityHigh, Source: findings.SourceManual, CVSS: &score,
+			CWE:        &cwe.Entry{ID: 20, Name: "Improper Input Validation", Warnings: []string{cwe.WarnDiscouraged}},
 			AssetCount: 1, Version: 4,
 		},
 		SeverityReason: "Compensating control.",
@@ -207,11 +209,12 @@ func TestFindingRequests(t *testing.T) {
 		t.Errorf("too many acknowledgements = %d", rec.Code)
 	}
 	// CVSS: severity may be absent; vector and override reason pass through.
-	withCVSS := `{"title":"T","cvss":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H","severity_reason":"why"}`
+	withCVSS := `{"title":"T","cvss":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H","severity_reason":"why","cwe":89}`
 	if rec := e.do(t, http.MethodPost, findingsBase, withCVSS, withCookie(tokenPentester)); rec.Code != http.StatusCreated {
 		t.Fatalf("create with CVSS = %d %s", rec.Code, rec.Body)
 	}
-	if ff.input.Severity != "" || !strings.HasPrefix(ff.input.CVSS, "CVSS:3.1/") || ff.input.SeverityReason != "why" {
+	if ff.input.Severity != "" || !strings.HasPrefix(ff.input.CVSS, "CVSS:3.1/") || ff.input.SeverityReason != "why" ||
+		ff.input.CWE == nil || *ff.input.CWE != 89 {
 		t.Errorf("input = %+v", ff.input)
 	}
 }
@@ -245,6 +248,10 @@ func TestFindingCVSSResponse(t *testing.T) {
 	rec = e.do(t, http.MethodGet, findingsBase+"/"+scopedItem.String(), "", withCookie(tokenPentester))
 	if !strings.Contains(rec.Body.String(), `"severity_reason":"Compensating control."`) {
 		t.Errorf("finding = %s", rec.Body)
+	}
+	const weakness = `"cwe":{"id":20,"name":"Improper Input Validation","warnings":["discouraged"]}`
+	if !strings.Contains(rec.Body.String(), weakness) {
+		t.Errorf("finding lacks the CWE: %s", rec.Body)
 	}
 }
 

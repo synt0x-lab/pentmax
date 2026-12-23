@@ -100,6 +100,8 @@ type Options struct {
 	Disk DiskMonitor
 	// Backup reads the backup status. Nil: the route answers 404.
 	Backup BackupMonitor
+	// Sarif exports the findings of engagements. Nil: none exist.
+	Sarif SarifExporter
 	// Findings manages the findings of engagements. Nil: none exist.
 	Findings FindingsAdmin
 	// Library manages the finding library and lists the report locales.
@@ -249,6 +251,10 @@ func New(cfg config.Server, log *slog.Logger, opts Options) *Server {
 	if opts.Findings != nil {
 		findingsAdmin = opts.Findings
 	}
+	var sarifExporter SarifExporter = noSarif{}
+	if opts.Sarif != nil {
+		sarifExporter = opts.Sarif
+	}
 	var libraryAdmin LibraryAdmin = noLibrary{}
 	if opts.Library != nil {
 		libraryAdmin = opts.Library
@@ -333,6 +339,7 @@ func New(cfg config.Server, log *slog.Logger, opts Options) *Server {
 		files:          files,
 		rules:          &rulesAPI{rules: rulesAdmin, files: files, log: log},
 		findings:       &findingsAPI{findings: findingsAdmin, settings: settingsAdmin, cvssDefault: cvssDefault, log: log},
+		sarif:          &sarifAPI{svc: sarifExporter, files: files, log: log},
 		evidence:       evidence,
 		library:        &libraryAPI{library: libraryAdmin, log: log},
 		settings:       &settingsAPI{settings: settingsAdmin, now: now, log: log},

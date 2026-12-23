@@ -413,7 +413,7 @@ const clientsRoute = createRoute({
 function LibraryRoute() {
   const session = useSession();
   const open = useLocation({ select: (l) => l.state.open });
-  return <LibraryPage key={open ?? ""} canDelete={session.data?.user.role === "admin"} openId={open} />;
+  return <LibraryPage key={open ?? ""} isAdmin={session.data?.user.role === "admin"} openId={open} />;
 }
 
 const libraryRoute = createRoute({

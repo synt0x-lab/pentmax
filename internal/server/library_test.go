@@ -10,24 +10,28 @@ import (
 
 	"github.com/synt0x-lab/pentmax/internal/audit"
 	"github.com/synt0x-lab/pentmax/internal/config"
+	"github.com/synt0x-lab/pentmax/internal/cwe"
 	"github.com/synt0x-lab/pentmax/internal/findings"
 	"github.com/synt0x-lab/pentmax/internal/id"
 	"github.com/synt0x-lab/pentmax/internal/identity"
 	"github.com/synt0x-lab/pentmax/internal/library"
 	"github.com/synt0x-lab/pentmax/internal/markdown"
 	"github.com/synt0x-lab/pentmax/internal/policy"
+	"github.com/synt0x-lab/pentmax/internal/vulnatrix"
 )
 
 // fakeLibrary answers with the error chosen by the test and records the
 // input; the template it returns carries script payloads.
 type fakeLibrary struct {
-	err      error
-	created  library.NewTemplate
-	severity findings.SeverityInput
-	text     findings.TextInput
-	locale   string
-	version  uint32
-	from     [2]id.ID
+	err     error
+	created library.NewTemplate
+	updated library.Classification
+	text    findings.TextInput
+	locale  string
+	version uint32
+	from    [2]id.ID
+
+	imported library.VulnatrixImport
 }
 
 func (f *fakeLibrary) template() library.Template {
@@ -36,6 +40,7 @@ func (f *fakeLibrary) template() library.Template {
 		Summary: library.Summary{
 			ID: scopedItem, Title: xssTitle, SourceLocale: "en", Locales: []string{"de", "en"},
 			Severity: findings.SeverityHigh, Source: findings.SourceManual, Version: 7,
+			CWE: &cwe.Entry{ID: 79, Name: "'Cross-site Scripting'"},
 		},
 		Translations: []library.Translation{
 			{Locale: "de", Title: xssTitle, Description: xssBody, Docs: findings.Docs{Description: doc, Impact: doc, Recommendation: doc, References: doc}},
@@ -65,8 +70,8 @@ func (f *fakeLibrary) CreateFromFinding(_ context.Context, _ policy.InternalScop
 	return f.template(), f.err
 }
 
-func (f *fakeLibrary) Update(_ context.Context, _ audit.Actor, _ id.ID, v uint32, in findings.SeverityInput) (library.Template, error) {
-	f.severity, f.version = in, v
+func (f *fakeLibrary) Update(_ context.Context, _ audit.Actor, _ id.ID, v uint32, in library.Classification) (library.Template, error) {
+	f.updated, f.version = in, v
 	return f.template(), f.err
 }
 
@@ -78,6 +83,30 @@ func (f *fakeLibrary) PutTranslation(_ context.Context, _ audit.Actor, _ id.ID, 
 func (f *fakeLibrary) DeleteTranslation(_ context.Context, _ audit.Actor, _ id.ID, v uint32, locale string) (library.Template, error) {
 	f.locale, f.version = locale, v
 	return f.template(), f.err
+}
+
+func (f *fakeLibrary) ClearSourceChanged(_ context.Context, _ audit.Actor, _ id.ID, v uint32, locale string) (library.Template, error) {
+	f.locale, f.version = locale, v
+	return f.template(), f.err
+}
+
+func (f *fakeLibrary) PreviewVulnatrix(_ context.Context, _ audit.Actor, files vulnatrix.Files) (library.VulnatrixPreview, error) {
+	f.imported = library.VulnatrixImport{Files: files}
+	return library.VulnatrixPreview{
+		Release: &vulnatrix.Release{Version: "0.2.0", CWEVersion: "5.1", ChecksumsSHA256: "ab"}, VerifyCommand: "cosign",
+		Items: []library.VulnatrixItem{{
+			Item: vulnatrix.Item{ID: "VX-A-01", CWE: 693, Text: findings.TextInput{Title: xssTitle, Description: xssBody}, Note: findings.InternalNote{
+				CWE: 693, CWERationale: xssTitle, TypicalCVSS: &findings.TypicalCVSS{Vector: "CVSS:4.0/AV:N", Rationale: xssTitle},
+			}},
+			Status: library.VulnatrixChanged, Changes: []string{"title"}, SourceChanged: true,
+			Template: &library.VulnatrixTemplate{ID: scopedItem, Version: 7, Release: "0.1.0", Severity: "high", Text: findings.TextInput{Title: "Old"}},
+		}},
+	}, f.err
+}
+
+func (f *fakeLibrary) ImportVulnatrix(_ context.Context, _ audit.Actor, in library.VulnatrixImport) (library.VulnatrixResult, error) {
+	f.imported = in
+	return library.VulnatrixResult{Created: 2, Confirmed: 1}, f.err
 }
 
 func (f *fakeLibrary) Delete(_ context.Context, _ audit.Actor, _ id.ID, v uint32) error {
@@ -132,13 +161,14 @@ func TestTemplateResponsesAreInert(t *testing.T) {
 func TestTemplateRequests(t *testing.T) {
 	t.Parallel()
 	e, fl := newLibraryEnv(t)
-	body := `{"locale":"de","title":"T","severity":"low","cvss":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H","severity_reason":"r",` +
+	body := `{"locale":"de","title":"T","severity":"low","cvss":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H","severity_reason":"r","cwe":79,` +
 		`"description":"d","impact":"i","recommendation":"m","references":"x"}`
 	if rec := e.do(t, http.MethodPost, libraryBase, body, withCookie(tokenPentester)); rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
 	c := fl.created
 	if c.Locale != "de" || c.Severity.Severity != "low" || !strings.HasPrefix(c.Severity.CVSS, "CVSS:3.1/") || c.Severity.Reason != "r" ||
+		c.CWE == nil || *c.CWE != 79 ||
 		c.Text.Title != "T" || c.Text.Description != "d" || c.Text.Impact != "i" || c.Text.Recommendation != "m" || c.Text.References != "x" {
 		t.Errorf("created = %+v", c)
 	}
@@ -147,8 +177,18 @@ func TestTemplateRequests(t *testing.T) {
 		t.Errorf("PUT without If-Match = %d", rec.Code)
 	}
 	if rec := e.do(t, http.MethodPut, item, `{"severity":"high"}`, withCookie(tokenPentester), withHeader("If-Match", `"3"`)); rec.Code != http.StatusOK ||
-		fl.version != 3 || fl.severity.Severity != "high" {
-		t.Errorf("PUT = %d, %d %+v", rec.Code, fl.version, fl.severity)
+		fl.version != 3 || fl.updated.Severity.Severity != "high" || fl.updated.CWE != nil {
+		t.Errorf("PUT = %d, %d %+v", rec.Code, fl.version, fl.updated)
+	}
+	// 0 clears the CWE; it reaches the service as given.
+	if rec := e.do(t, http.MethodPut, item, `{"severity":"high","cwe":0}`, withCookie(tokenPentester), withHeader("If-Match", `"3"`)); rec.Code != http.StatusOK ||
+		fl.updated.CWE == nil || *fl.updated.CWE != 0 {
+		t.Errorf("PUT cwe 0 = %d, %+v", rec.Code, fl.updated)
+	}
+	for _, bad := range []string{`"79"`, `7.5`, `[79]`} {
+		if rec := e.do(t, http.MethodPut, item, `{"severity":"high","cwe":`+bad+`}`, withCookie(tokenPentester), withHeader("If-Match", `"3"`)); rec.Code != http.StatusBadRequest {
+			t.Errorf("PUT cwe %s = %d", bad, rec.Code)
+		}
 	}
 	tr := item + "/translations/pt-BR"
 	if rec := e.do(t, http.MethodPut, tr, `{"title":"Título"}`, withCookie(tokenPentester), withHeader("If-Match", `"4"`)); rec.Code != http.StatusOK ||

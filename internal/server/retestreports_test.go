@@ -77,12 +77,12 @@ func TestGenerateRetestReport(t *testing.T) {
 	// A report request has no retest input, and leaves out the findings
 	// that are not final unless it asks for them.
 	rec = e.do(t, http.MethodPost, path, `{"template_version_id":"`+scopedItem.String()+`"}`, withCookie(tokenAdminFresh))
-	if rec.Code != http.StatusAccepted || fr.got.Retest != nil || !fr.got.Options.FinalFindingsOnly {
+	if rec.Code != http.StatusAccepted || fr.got.Retest != nil || !fr.got.Options.FinalFindingsOnly || fr.got.Options.IncludeCWE {
 		t.Errorf("report = %d, retest input %+v, options %+v", rec.Code, fr.got.Retest, fr.got.Options)
 	}
-	rec = e.do(t, http.MethodPost, path, `{"template_version_id":"`+scopedItem.String()+`","final_findings_only":false}`,
+	rec = e.do(t, http.MethodPost, path, `{"template_version_id":"`+scopedItem.String()+`","final_findings_only":false,"include_cwe":true}`,
 		withCookie(tokenAdminFresh))
-	if rec.Code != http.StatusAccepted || fr.got.Options.FinalFindingsOnly {
+	if rec.Code != http.StatusAccepted || fr.got.Options.FinalFindingsOnly || !fr.got.Options.IncludeCWE {
 		t.Errorf("report with drafts = %d, options %+v", rec.Code, fr.got.Options)
 	}
 

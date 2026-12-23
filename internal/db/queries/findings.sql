@@ -4,7 +4,7 @@
 -- transaction (engagements.sql, LockEngagement).
 
 -- name: ListFindings :many
-SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.severity_source, f.translation_needed,
+SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.severity_source, f.cwe, f.translation_needed,
        f.status, f.approved, f.remediation_status, f.version, f.created_at, f.updated_at,
        (SELECT COUNT(*) FROM finding_assets fa WHERE fa.finding_id = f.id) AS asset_count,
        (SELECT COUNT(*) FROM finding_comments fc WHERE fc.finding_id = f.id) AS comment_count
@@ -17,8 +17,9 @@ ORDER BY f.created_at, f.id
 LIMIT ?;
 
 -- name: GetFinding :one
-SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.severity_source, f.severity_reason,
+SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.severity_source, f.severity_reason, f.cwe,
        f.template_id, f.template_version, f.template_locale, f.translation_needed, f.import_key,
+       f.vulnatrix_id, f.vulnatrix_version, f.vulnatrix_note,
        f.status, f.submitted_by, su.display_name AS submitter_name, f.submitted_at,
        f.finalized_by, fu.display_name AS finalizer_name, f.finalized_at, f.approved, f.remediation_status,
        f.description, f.impact, f.recommendation, f.refs,
@@ -54,7 +55,7 @@ WHERE s.engagement_id = sqlc.arg(engagement_id)
 
 -- name: LockFinding :one
 -- scope: locked-by: LockEngagement
-SELECT id, title, severity, cvss_vector, severity_source, severity_reason, template_locale, translation_needed,
+SELECT id, title, severity, cvss_vector, severity_source, severity_reason, cwe, template_locale, translation_needed,
        status, submitted_by, submitted_at, description, impact, recommendation, refs, version
 FROM findings
 WHERE id = ? AND engagement_id = ?
@@ -63,9 +64,10 @@ FOR UPDATE;
 -- name: CreateFinding :exec
 -- scope: locked-by: LockEngagement
 INSERT INTO findings (id, engagement_id, title, severity, cvss_vector, cvss_tenths, severity_source, severity_reason,
-                      template_id, template_version, template_locale, translation_needed, import_key,
+                      cwe, template_id, template_version, template_locale, translation_needed, import_key,
+                      vulnatrix_id, vulnatrix_version, vulnatrix_note,
                       description, impact, recommendation, refs, docs, docs_version, created_by, updated_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListFindingImportKeys :many
 -- The tool issues an engagement's findings were imported from.
@@ -79,7 +81,7 @@ WHERE f.engagement_id = sqlc.arg(engagement_id) AND f.import_key <> ''
 -- name: UpdateFinding :exec
 -- scope: locked-by: LockEngagement
 UPDATE findings
-SET title = ?, severity = ?, cvss_vector = ?, cvss_tenths = ?, severity_source = ?, severity_reason = ?,
+SET title = ?, severity = ?, cvss_vector = ?, cvss_tenths = ?, severity_source = ?, severity_reason = ?, cwe = ?,
     translation_needed = ?, description = ?, impact = ?, recommendation = ?, refs = ?,
     docs = ?, docs_version = ?, updated_by = ?, version = version + 1
 WHERE id = ? AND engagement_id = ?;

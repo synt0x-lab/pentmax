@@ -53,6 +53,10 @@ var allowedPrograms = map[string]bool{
 var allowedContent = map[string]bool{
 	// The built-in OWASP checklists.
 	"CC-BY-SA-4.0": true,
+	// The extract of the MITRE CWE List (internal/cwe): the CWE Terms of Use
+	// allow any use, also commercial, if copies carry MITRE's copyright
+	// designation and the license. No SPDX identifier exists.
+	"LicenseRef-MITRE-CWE": true,
 }
 
 // allowedFor reports whether a component of the kind may carry the license. A

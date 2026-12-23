@@ -29,6 +29,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/reports"
 	"github.com/synt0x-lab/pentmax/internal/retest"
 	"github.com/synt0x-lab/pentmax/internal/roe"
+	"github.com/synt0x-lab/pentmax/internal/sarif"
 	"github.com/synt0x-lab/pentmax/internal/scope"
 	"github.com/synt0x-lab/pentmax/internal/toolimport"
 	"github.com/synt0x-lab/pentmax/internal/vault"
@@ -241,6 +242,16 @@ func (scopedLifecycle) Purge(_ context.Context, sc policy.InternalScope, _ audit
 		return lifecycle.ErrNotFound
 	}
 	return nil
+}
+
+// scopedSarif answers the SARIF export through visible.
+type scopedSarif struct{}
+
+func (scopedSarif) Export(_ context.Context, sc policy.InternalScope, _ audit.Actor, eid id.ID, _ sarif.Options) (sarif.File, error) {
+	if !visible(sc, eid) {
+		return sarif.File{}, sarif.ErrNotFound
+	}
+	return sarif.File{Content: []byte("{}")}, nil
 }
 
 // scopedFindings answers the finding routes through visible.
@@ -636,7 +647,7 @@ func TestScopedRoutesHideForeignObjects(t *testing.T) {
 	}
 	s := New(config.Default().Server, slog.New(slog.DiscardHandler), Options{
 		Sessions: sessions, Clients: scopedClients{}, Engagements: scopedEngagements{}, Scope: scopedScope{}, Files: scopedFiles{},
-		Rules: scopedRules{}, Lifecycle: scopedLifecycle{}, Findings: scopedFindings{}, Evidence: scopedEvidence{},
+		Rules: scopedRules{}, Lifecycle: scopedLifecycle{}, Findings: scopedFindings{}, Sarif: scopedSarif{}, Evidence: scopedEvidence{},
 		Library: scopedLibrary{}, Reports: scopedReports{}, Questionnaires: scopedQuestionnaires{}, Vault: scopedVault{},
 		Remediation: scopedRemediation{}, Retests: scopedRetests{}, Imports: scopedImports{}, Checklists: scopedChecklists{}, SPA: testSPA(),
 	})

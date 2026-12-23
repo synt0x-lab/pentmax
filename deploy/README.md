@@ -394,8 +394,8 @@ deleted when an engagement is closed or cancelled, or at an entry's expiry.
 Admins and pentesters create personal API tokens on their Account page
 for scripts, CI jobs
 and the command-line client. A token is shown once; pentmax stores only its
-hash. It reaches nine routes (reading engagements, scope items, findings
-and evidence; with write access also creating and changing findings and
+hash. It reaches ten routes (reading engagements, scope items, findings,
+also as a SARIF export, and evidence; with write access also creating and changing findings and
 uploading evidence) of the engagements its user is assigned to, and nothing
 administrative.
 
@@ -419,6 +419,7 @@ export PENTMAX_TOKEN_FILE=~/.config/pentmax/token   # chmod 600; or PENTMAX_TOKE
 pentmax-cli engagements list
 pentmax-cli findings create <engagement> -title "SQL injection" -severity high -description @finding.md
 pentmax-cli evidence upload <engagement> <finding> screenshot.png request.txt
+pentmax-cli findings export <engagement> -output findings.sarif   # holds client data
 ```
 
 `pentmax-cli help` lists every command. The token is never accepted as a

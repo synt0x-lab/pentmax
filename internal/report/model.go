@@ -17,7 +17,10 @@ import (
 )
 
 // SchemaVersion is the version of the report data (schema/report-data.v1.json).
-// Bump it, with a new schema file, for every change templates could notice.
+// Bump it, with a new schema file, for every change that could break a
+// template: a new version refuses the templates made for the old one. An added
+// field is no such change; the schema does not require it, because the data of
+// versions made before does not have it.
 const SchemaVersion = 1
 
 // TreeFormat is the document tree format the schema describes. A change of
@@ -73,6 +76,9 @@ type Options struct {
 	// FinalFindingsOnly leaves out the findings that are not final; the
 	// summary counts only those included.
 	FinalFindingsOnly bool `json:"final_findings_only"`
+	// IncludeCWE puts the CWE of the findings into the data. Without it,
+	// Finding.CWE is null.
+	IncludeCWE bool `json:"include_cwe"`
 }
 
 // Engagement is the engagement a report is about.
@@ -133,6 +139,8 @@ type Finding struct {
 	SeveritySource string `json:"severity_source"`
 	SeverityReason string `json:"severity_reason"`
 	CVSS           *CVSS  `json:"cvss"`
+	// CWE is null for a finding without one and without Options.IncludeCWE.
+	CWE *CWE `json:"cwe"`
 	// Status is draft, in_review or final; Approved marks a final finding
 	// approved by a reviewer. A report version made with
 	// Options.FinalFindingsOnly includes final findings only.
@@ -157,6 +165,13 @@ type CVSS struct {
 	// Kind is base, temporal or environmental: the metric groups that made
 	// the score.
 	Kind string `json:"kind"`
+}
+
+// CWE is the weakness of a finding: an entry of the MITRE CWE List. Name is
+// empty for a number the list Pentmax is pinned to does not have.
+type CWE struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
 }
 
 // Asset is an affected asset. Coverage is in_scope, out_of_scope or

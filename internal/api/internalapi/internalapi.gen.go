@@ -1362,6 +1362,33 @@ type CVSSScoreRequest struct {
 // CVSSVersion defines model for CVSSVersion.
 type CVSSVersion string
 
+// CWE An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty.
+type CWE struct {
+	Id       int      `json:"id"`
+	Name     string   `json:"name"`
+	Warnings []string `json:"warnings"`
+}
+
+// CWEList defines model for CWEList.
+type CWEList struct {
+	Items []CWEListItem `json:"items"`
+
+	// Version The version of the pinned CWE List.
+	Version string `json:"version"`
+}
+
+// CWEListItem A CWE with its other names, for the picker.
+type CWEListItem struct {
+	Id   int    `json:"id"`
+	Name string `json:"name"`
+
+	// Terms Other names, such as XSS for CWE-79; absent without any.
+	Terms *[]string `json:"terms,omitempty"`
+
+	// Warnings As in CWE.
+	Warnings []string `json:"warnings"`
+}
+
 // ChangePasswordRequest defines model for ChangePasswordRequest.
 type ChangePasswordRequest struct {
 	CurrentPassword string `json:"current_password"`
@@ -1873,6 +1900,9 @@ type Finding struct {
 	// Cvss A scored vector. On a finding, `score` and `rating` are the ones computed when it was saved.
 	Cvss *CVSSScore `json:"cvss,omitempty"`
 
+	// Cwe An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty.
+	Cwe *CWE `json:"cwe,omitempty"`
+
 	// Description Markdown source.
 	Description string `json:"description"`
 
@@ -1919,6 +1949,9 @@ type Finding struct {
 	UpdatedAt         time.Time `json:"updated_at"`
 	UpdatedBy         UserRef   `json:"updated_by"`
 	Version           int       `json:"version"`
+
+	// Vulnatrix The Vulnatrix origin of the template a finding was copied from, at that time. Internal: never part of a report or of the portal.
+	Vulnatrix *FindingVulnatrix `json:"vulnatrix,omitempty"`
 }
 
 // FindingAsset defines model for FindingAsset.
@@ -1967,7 +2000,10 @@ type FindingInput struct {
 	Assets      *[]FindingAssetInput `json:"assets,omitempty"`
 
 	// Cvss A CVSS 3.1 or 4.0 vector; empty or absent for none.
-	Cvss        *string `json:"cvss,omitempty"`
+	Cvss *string `json:"cvss,omitempty"`
+
+	// Cwe The number of the finding's CWE (79 for CWE-79), refused with `unknown_cwe` when the pinned list does not have it. `0` is none. Absent: none for a new finding; an update keeps the stored one, so that a client that does not know the field cannot clear it.
+	Cwe         *int    `json:"cwe,omitempty"`
 	Description *string `json:"description,omitempty"`
 	Impact      *string `json:"impact,omitempty"`
 
@@ -2022,7 +2058,10 @@ type FindingSummary struct {
 
 	// Cvss A scored vector. On a finding, `score` and `rating` are the ones computed when it was saved.
 	Cvss *CVSSScore `json:"cvss,omitempty"`
-	Id   id.ID      `json:"id"`
+
+	// Cwe An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty.
+	Cwe *CWE  `json:"cwe,omitempty"`
+	Id  id.ID `json:"id"`
 
 	// RemediationStatus The remediation status of a finding, independent of its content status. `open`, `fix_reported` and `risk_accepted` are set by the client and the team; the retest sets `retest_pending`, `resolved` and `not_resolved`.
 	RemediationStatus RemediationStatus `json:"remediation_status"`
@@ -2043,6 +2082,15 @@ type FindingSummary struct {
 	// UpdatedAt The last change of the content; status changes and comments leave it.
 	UpdatedAt time.Time `json:"updated_at"`
 	Version   int       `json:"version"`
+}
+
+// FindingVulnatrix The Vulnatrix origin of the template a finding was copied from, at that time. Internal: never part of a report or of the portal.
+type FindingVulnatrix struct {
+	Id string `json:"id"`
+
+	// Note The internal note of an imported template: what Vulnatrix says to its users. Never part of a report or of the portal, and not a rating.
+	Note    VulnatrixNote `json:"note"`
+	Version string        `json:"version"`
 }
 
 // FromTemplateRequest defines model for FromTemplateRequest.
@@ -2254,6 +2302,12 @@ type Problem struct {
 
 	// Field The request field that failed validation (code `invalid_field`).
 	Field *string `json:"field,omitempty"`
+
+	// Fields The place in a refused file of a Vulnatrix release, or its findings that cannot be imported (codes `release_invalid`, `decisions_invalid`, `import_stale`).
+	Fields *[]struct {
+		Field  string `json:"field"`
+		Reason string `json:"reason"`
+	} `json:"fields,omitempty"`
 
 	// NeededBytes What the refused upload needed (code `quota_exceeded`).
 	NeededBytes *int64 `json:"needed_bytes,omitempty"`
@@ -2613,7 +2667,10 @@ type ReportGenerateRequest struct {
 	// IncludeAuthorizations Add the authorization appendix (its records enter the report data only then).
 	IncludeAuthorizations *bool `json:"include_authorizations,omitempty"`
 
-	// Retest Asks for a retest report instead of a report: the results of a completed round, referring to a final report version that contains every finding of the round. The template must read retest data, and both options must stay false.
+	// IncludeCwe Show the CWE of each finding (it enters the report data only then). Must stay false for a retest report.
+	IncludeCwe *bool `json:"include_cwe,omitempty"`
+
+	// Retest Asks for a retest report instead of a report: the results of a completed round, referring to a final report version that contains every finding of the round. The template must read retest data, and the options above must stay false.
 	Retest            *ReportRetestRequest `json:"retest,omitempty"`
 	TemplateVersionId id.ID                `json:"template_version_id"`
 }
@@ -2630,7 +2687,7 @@ type ReportLocaleList struct {
 	Locales []string `json:"locales"`
 }
 
-// ReportRetestRequest Asks for a retest report instead of a report: the results of a completed round, referring to a final report version that contains every finding of the round. The template must read retest data, and both options must stay false.
+// ReportRetestRequest Asks for a retest report instead of a report: the results of a completed round, referring to a final report version that contains every finding of the round. The template must read retest data, and the options above must stay false.
 type ReportRetestRequest struct {
 	OriginalReportVersionId id.ID `json:"original_report_version_id"`
 	RetestId                id.ID `json:"retest_id"`
@@ -2763,6 +2820,7 @@ type ReportVersion struct {
 	GeneratedAt           time.Time `json:"generated_at"`
 	Id                    id.ID     `json:"id"`
 	IncludeAuthorizations bool      `json:"include_authorizations"`
+	IncludeCwe            bool      `json:"include_cwe"`
 
 	// JobState While pending.
 	JobState *ReportVersionJobState `json:"job_state,omitempty"`
@@ -3303,9 +3361,12 @@ type Template struct {
 	CreatedBy UserRef   `json:"created_by"`
 
 	// Cvss A scored vector. On a finding, `score` and `rating` are the ones computed when it was saved.
-	Cvss    *CVSSScore `json:"cvss,omitempty"`
-	Id      id.ID      `json:"id"`
-	Locales []string   `json:"locales"`
+	Cvss *CVSSScore `json:"cvss,omitempty"`
+
+	// Cwe An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty.
+	Cwe     *CWE     `json:"cwe,omitempty"`
+	Id      id.ID    `json:"id"`
+	Locales []string `json:"locales"`
 
 	// Severity Severity of a finding, set by hand until CVSS.
 	Severity       Severity `json:"severity"`
@@ -3321,6 +3382,9 @@ type Template struct {
 	UpdatedAt    time.Time             `json:"updated_at"`
 	UpdatedBy    UserRef               `json:"updated_by"`
 	Version      int                   `json:"version"`
+
+	// Vulnatrix Where an imported template comes from.
+	Vulnatrix *TemplateVulnatrix `json:"vulnatrix,omitempty"`
 }
 
 // TemplateCopy The library template a finding was copied from. `id` is absent once the template was deleted.
@@ -3336,7 +3400,10 @@ type TemplateCopy struct {
 
 // TemplateInput A new template: its severity (rules of `FindingInput`) and its text in the source locale, `locale` (default `en`).
 type TemplateInput struct {
-	Cvss           *string `json:"cvss,omitempty"`
+	Cvss *string `json:"cvss,omitempty"`
+
+	// Cwe As in `FindingInput`; absent or `0` is none.
+	Cwe            *int    `json:"cwe,omitempty"`
 	Description    *string `json:"description,omitempty"`
 	Impact         *string `json:"impact,omitempty"`
 	Locale         *string `json:"locale,omitempty"`
@@ -3361,9 +3428,12 @@ type TemplateProblem struct {
 	Message string  `json:"message"`
 }
 
-// TemplateSeverityInput The severity of a template, with the rules of `FindingInput`.
+// TemplateSeverityInput The severity and CWE of a template, with the rules of `FindingInput`.
 type TemplateSeverityInput struct {
 	Cvss *string `json:"cvss,omitempty"`
+
+	// Cwe As in `FindingInput`: absent keeps the stored CWE, `0` clears it.
+	Cwe *int `json:"cwe,omitempty"`
 
 	// Severity Severity of a finding, set by hand until CVSS.
 	Severity       *Severity `json:"severity,omitempty"`
@@ -3376,10 +3446,16 @@ type TemplateSummary struct {
 
 	// Cvss A scored vector. On a finding, `score` and `rating` are the ones computed when it was saved.
 	Cvss *CVSSScore `json:"cvss,omitempty"`
-	Id   id.ID      `json:"id"`
+
+	// Cwe An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty.
+	Cwe *CWE  `json:"cwe,omitempty"`
+	Id  id.ID `json:"id"`
 
 	// Locales The locales of the translations, ascending.
 	Locales []string `json:"locales"`
+
+	// Retired Vulnatrix withdrew the finding; absent otherwise.
+	Retired *bool `json:"retired,omitempty"`
 
 	// Severity Severity of a finding, set by hand until CVSS.
 	Severity Severity `json:"severity"`
@@ -3394,6 +3470,9 @@ type TemplateSummary struct {
 	Title     string    `json:"title"`
 	UpdatedAt time.Time `json:"updated_at"`
 	Version   int       `json:"version"`
+
+	// VulnatrixId The Vulnatrix finding the template was imported from; absent for one that was not.
+	VulnatrixId *string `json:"vulnatrix_id,omitempty"`
 }
 
 // TemplateTranslation defines model for TemplateTranslation.
@@ -3407,9 +3486,29 @@ type TemplateTranslation struct {
 	Locale         string      `json:"locale"`
 	Recommendation string      `json:"recommendation"`
 	References     string      `json:"references"`
-	Title          string      `json:"title"`
-	UpdatedAt      time.Time   `json:"updated_at"`
-	UpdatedBy      UserRef     `json:"updated_by"`
+
+	// SourceChanged An import changed the `en` text after this translation was written.
+	SourceChanged bool      `json:"source_changed"`
+	Title         string    `json:"title"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	UpdatedBy     UserRef   `json:"updated_by"`
+}
+
+// TemplateVulnatrix Where an imported template comes from.
+type TemplateVulnatrix struct {
+	Id string `json:"id"`
+
+	// LocalEdit The `en` text or the CWE was changed here since the import. A later import leaves the template alone unless it is told to overwrite it.
+	LocalEdit bool `json:"local_edit"`
+
+	// Note The internal note of an imported template: what Vulnatrix says to its users. Never part of a report or of the portal, and not a rating.
+	Note VulnatrixNote `json:"note"`
+
+	// Retired Why Vulnatrix withdrew a finding.
+	Retired *VulnatrixRetired `json:"retired,omitempty"`
+
+	// Version The newest release the template was brought in line with.
+	Version string `json:"version"`
 }
 
 // TestingWindow defines model for TestingWindow.
@@ -3616,6 +3715,148 @@ type VaultSecret struct {
 
 // VaultShredReason defines model for VaultShredReason.
 type VaultShredReason string
+
+// VulnatrixDecision defines model for VulnatrixDecision.
+type VulnatrixDecision struct {
+	Action string `json:"action"`
+	Id     string `json:"id"`
+
+	// Severity Required for `create`, refused otherwise: Vulnatrix gives no severity, and a template keeps its own.
+	Severity *string `json:"severity,omitempty"`
+
+	// TemplateVersion The version of the template in the preview; absent for `create`.
+	TemplateVersion *int `json:"template_version,omitempty"`
+}
+
+// VulnatrixFiles The files of a Vulnatrix release, unchanged.
+type VulnatrixFiles struct {
+	// Checksums `SHA256SUMS`, at most 64 KiB. It must list the other two.
+	Checksums []byte `json:"checksums"`
+
+	// Dataset `vulnatrix.json`, at most 4 MiB.
+	Dataset []byte `json:"dataset"`
+
+	// Schema `vulnatrix.schema.json` of the same release, at most 128 KiB.
+	Schema []byte `json:"schema"`
+}
+
+// VulnatrixImportRequest defines model for VulnatrixImportRequest.
+type VulnatrixImportRequest struct {
+	// Files The files of a Vulnatrix release, unchanged.
+	Files VulnatrixFiles      `json:"files"`
+	Items []VulnatrixDecision `json:"items"`
+
+	// SignatureConfirmed The admin checked the signature of `SHA256SUMS`. Recorded in the audit log, not required.
+	SignatureConfirmed bool `json:"signature_confirmed"`
+}
+
+// VulnatrixImported defines model for VulnatrixImported.
+type VulnatrixImported struct {
+	// Confirmed Templates that already had the content and were only moved on to the newer release.
+	Confirmed   int `json:"confirmed"`
+	Created     int `json:"created"`
+	Overwritten int `json:"overwritten"`
+	Retired     int `json:"retired"`
+	Updated     int `json:"updated"`
+}
+
+// VulnatrixItem defines model for VulnatrixItem.
+type VulnatrixItem struct {
+	// Changes What the release has differently from the template.
+	Changes []string `json:"changes"`
+
+	// Cwe An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty.
+	Cwe *CWE   `json:"cwe,omitempty"`
+	Id  string `json:"id"`
+
+	// Note The internal note of an imported template: what Vulnatrix says to its users. Never part of a report or of the portal, and not a rating.
+	Note VulnatrixNote `json:"note"`
+
+	// Retired Why Vulnatrix withdrew a finding.
+	Retired *VulnatrixRetired `json:"retired,omitempty"`
+
+	// SourceChanged The text or the CWE of the release differs from what was imported before.
+	SourceChanged bool `json:"source_changed"`
+
+	// Status `new` can be created, `changed` updated, `local_edit` (the text or the CWE was changed here) overwritten, `retire` marked as withdrawn. The others cannot be chosen: `unchanged`, `older` (the template comes from a newer release), `retired` (withdrawn, no template) and `not_approved` (not reviewed by Vulnatrix).
+	Status string `json:"status"`
+
+	// Template The template of a finding as it is now, with its `en` text.
+	Template *VulnatrixItemTemplate `json:"template,omitempty"`
+	Text     VulnatrixText          `json:"text"`
+}
+
+// VulnatrixItemTemplate The template of a finding as it is now, with its `en` text.
+type VulnatrixItemTemplate struct {
+	// Cwe An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty.
+	Cwe     *CWE   `json:"cwe,omitempty"`
+	Id      id.ID  `json:"id"`
+	Release string `json:"release"`
+
+	// Severity Severity of a finding, set by hand until CVSS.
+	Severity Severity      `json:"severity"`
+	Text     VulnatrixText `json:"text"`
+	Version  int           `json:"version"`
+}
+
+// VulnatrixNote The internal note of an imported template: what Vulnatrix says to its users. Never part of a report or of the portal, and not a rating.
+type VulnatrixNote struct {
+	// Cwe The primary CWE of the release, whatever the template has now.
+	Cwe int `json:"cwe"`
+
+	// CweRationale Why `cwe` was chosen; empty when it needs no reason.
+	CweRationale string `json:"cwe_rationale"`
+	CweRelated   []int  `json:"cwe_related"`
+
+	// CweUnknown The pinned CWE List does not have `cwe`, so the template was imported without one.
+	CweUnknown bool `json:"cwe_unknown"`
+
+	// TypicalCvss The CVSS 4.0 vector of a typical case. The severity depends on the environment.
+	TypicalCvss *struct {
+		Rationale string `json:"rationale"`
+		Vector    string `json:"vector"`
+	} `json:"typical_cvss,omitempty"`
+}
+
+// VulnatrixPreview defines model for VulnatrixPreview.
+type VulnatrixPreview struct {
+	// ChecksumsSha256 SHA-256 of the uploaded `SHA256SUMS`, to compare with the file whose signature was checked.
+	ChecksumsSha256 string `json:"checksums_sha256"`
+
+	// CweVersion The CWE List the release was checked against.
+	CweVersion string          `json:"cwe_version"`
+	Items      []VulnatrixItem `json:"items"`
+
+	// PinnedCweVersion The CWE List of this Pentmax version.
+	PinnedCweVersion string `json:"pinned_cwe_version"`
+
+	// VerifyCommand The command that checks the signature of `SHA256SUMS`. The checksums alone do not show that a release is genuine.
+	VerifyCommand string `json:"verify_command"`
+
+	// Version The version of the release.
+	Version string `json:"version"`
+}
+
+// VulnatrixRetired Why Vulnatrix withdrew a finding.
+type VulnatrixRetired struct {
+	Reason string `json:"reason"`
+
+	// ReplacedBy The Vulnatrix ID of the finding to use instead.
+	ReplacedBy *string `json:"replaced_by,omitempty"`
+
+	// Since The release that withdrew it.
+	Since string `json:"since"`
+}
+
+// VulnatrixText defines model for VulnatrixText.
+type VulnatrixText struct {
+	// Description Markdown source, like the fields below.
+	Description    string `json:"description"`
+	Impact         string `json:"impact"`
+	Recommendation string `json:"recommendation"`
+	References     string `json:"references"`
+	Title          string `json:"title"`
+}
 
 // WebAuthnOptions defines model for WebAuthnOptions.
 type WebAuthnOptions struct {
@@ -3899,6 +4140,12 @@ type VaultConflict = Problem
 // VaultShredded RFC 9457 problem details.
 type VaultShredded = Problem
 
+// VulnatrixConflict RFC 9457 problem details.
+type VulnatrixConflict = Problem
+
+// VulnatrixInvalid RFC 9457 problem details.
+type VulnatrixInvalid = Problem
+
 // WrongPassword RFC 9457 problem details.
 type WrongPassword = Problem
 
@@ -4136,6 +4383,12 @@ type StartRetestParams struct {
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
+// ExportFindingsSarifParams defines parameters for ExportFindingsSarif.
+type ExportFindingsSarifParams struct {
+	// IncludeDrafts Also export findings that are not final (draft and in review). Default false.
+	IncludeDrafts *bool `form:"include_drafts,omitempty" json:"include_drafts,omitempty"`
+}
+
 // DeleteScopeItemParams defines parameters for DeleteScopeItem.
 type DeleteScopeItemParams struct {
 	// IfMatch The ETag of the version the change is based on (`"<version>"`). Required: a missing header answers 428 (declared optional here so that the server can answer 428 instead of 400).
@@ -4198,6 +4451,12 @@ type DeleteTemplateTranslationParams struct {
 
 // PutTemplateTranslationParams defines parameters for PutTemplateTranslation.
 type PutTemplateTranslationParams struct {
+	// IfMatch The ETag of the version the change is based on (`"<version>"`). Required: a missing header answers 428 (declared optional here so that the server can answer 428 instead of 400).
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// ClearTranslationSourceChangedParams defines parameters for ClearTranslationSourceChanged.
+type ClearTranslationSourceChangedParams struct {
 	// IfMatch The ETag of the version the change is based on (`"<version>"`). Required: a missing header answers 428 (declared optional here so that the server can answer 428 instead of 400).
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
@@ -4376,6 +4635,12 @@ type UpdateTemplateJSONRequestBody = TemplateSeverityInput
 // PutTemplateTranslationJSONRequestBody defines body for PutTemplateTranslation for application/json ContentType.
 type PutTemplateTranslationJSONRequestBody = TranslationInput
 
+// ImportVulnatrixJSONRequestBody defines body for ImportVulnatrix for application/json ContentType.
+type ImportVulnatrixJSONRequestBody = VulnatrixImportRequest
+
+// PreviewVulnatrixJSONRequestBody defines body for PreviewVulnatrix for application/json ContentType.
+type PreviewVulnatrixJSONRequestBody = VulnatrixFiles
+
 // PreviewMarkdownJSONRequestBody defines body for PreviewMarkdown for application/json ContentType.
 type PreviewMarkdownJSONRequestBody = MarkdownPreviewRequest
 
@@ -4489,6 +4754,9 @@ type ServerInterface interface {
 	// ScoreCVSS Validate and score a CVSS vector, for the calculator
 	// (POST /cvss/score)
 	ScoreCVSS(w http.ResponseWriter, r *http.Request)
+	// ListCWE The CWE entries that templates and findings may name
+	// (GET /cwe)
+	ListCWE(w http.ResponseWriter, r *http.Request)
 	// ListEngagements List engagements
 	// (GET /engagements)
 	ListEngagements(w http.ResponseWriter, r *http.Request)
@@ -4750,6 +5018,9 @@ type ServerInterface interface {
 	// StartRetest Start a requested round (admins and the engagement's team)
 	// (POST /engagements/{id}/retests/{retestId}/start)
 	StartRetest(w http.ResponseWriter, r *http.Request, id EngagementID, retestId RetestID, params StartRetestParams)
+	// ExportFindingsSarif Export the findings as a SARIF 2.1.0 file (admins and the engagement's team)
+	// (GET /engagements/{id}/sarif)
+	ExportFindingsSarif(w http.ResponseWriter, r *http.Request, id EngagementID, params ExportFindingsSarifParams)
 	// ListScopeItems List the scope items of an engagement with overlap warnings
 	// (GET /engagements/{id}/scope)
 	ListScopeItems(w http.ResponseWriter, r *http.Request, id EngagementID)
@@ -4825,6 +5096,15 @@ type ServerInterface interface {
 	// PutTemplateTranslation Create or replace the translation of a template in a locale (admins and pentesters)
 	// (PUT /library/templates/{templateId}/translations/{locale})
 	PutTemplateTranslation(w http.ResponseWriter, r *http.Request, templateId TemplateID, locale Locale, params PutTemplateTranslationParams)
+	// ClearTranslationSourceChanged Record that a translation matches the changed original again (admins and pentesters)
+	// (DELETE /library/templates/{templateId}/translations/{locale}/source-changed)
+	ClearTranslationSourceChanged(w http.ResponseWriter, r *http.Request, templateId TemplateID, locale Locale, params ClearTranslationSourceChangedParams)
+	// ImportVulnatrix Import chosen findings of a Vulnatrix release (admins only)
+	// (POST /library/vulnatrix/import)
+	ImportVulnatrix(w http.ResponseWriter, r *http.Request)
+	// PreviewVulnatrix Say what importing a Vulnatrix release would do (admins only)
+	// (POST /library/vulnatrix/preview)
+	PreviewVulnatrix(w http.ResponseWriter, r *http.Request)
 	// PreviewMarkdown Parse Markdown into the document tree, for the editor's preview
 	// (POST /markdown/preview)
 	PreviewMarkdown(w http.ResponseWriter, r *http.Request)
@@ -5589,6 +5869,20 @@ func (siw *ServerInterfaceWrapper) ScoreCVSS(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ScoreCVSS(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCWE operation middleware
+func (siw *ServerInterfaceWrapper) ListCWE(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCWE(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9275,6 +9569,48 @@ func (siw *ServerInterfaceWrapper) StartRetest(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ExportFindingsSarif operation middleware
+func (siw *ServerInterfaceWrapper) ExportFindingsSarif(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id EngagementID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ExportFindingsSarifParams
+
+	// ------------- Optional query parameter "include_drafts" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_drafts", r.URL.Query(), &params.IncludeDrafts, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_drafts"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_drafts", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExportFindingsSarif(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListScopeItems operation middleware
 func (siw *ServerInterfaceWrapper) ListScopeItems(w http.ResponseWriter, r *http.Request) {
 
@@ -10246,6 +10582,93 @@ func (siw *ServerInterfaceWrapper) PutTemplateTranslation(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutTemplateTranslation(w, r, templateId, locale, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClearTranslationSourceChanged operation middleware
+func (siw *ServerInterfaceWrapper) ClearTranslationSourceChanged(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplateID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", r.PathValue("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "templateId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "locale" -------------
+	var locale Locale
+
+	err = runtime.BindStyledParameterWithOptions("simple", "locale", r.PathValue("locale"), &locale, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "locale", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ClearTranslationSourceChangedParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClearTranslationSourceChanged(w, r, templateId, locale, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportVulnatrix operation middleware
+func (siw *ServerInterfaceWrapper) ImportVulnatrix(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportVulnatrix(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewVulnatrix operation middleware
+func (siw *ServerInterfaceWrapper) PreviewVulnatrix(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewVulnatrix(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11582,6 +12005,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/engagements/{id}/storage", wrapper.GetEngagementStorage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/markdown/preview", wrapper.PreviewMarkdown)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/cvss/score", wrapper.ScoreCVSS)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/cwe", wrapper.ListCWE)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/report-locales", wrapper.ListReportLocales)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/templates", wrapper.ListTemplates)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/templates", wrapper.CreateTemplate)
@@ -11590,6 +12014,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/library/templates/{templateId}", wrapper.UpdateTemplate)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/library/templates/{templateId}/translations/{locale}", wrapper.DeleteTemplateTranslation)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/library/templates/{templateId}/translations/{locale}", wrapper.PutTemplateTranslation)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/library/templates/{templateId}/translations/{locale}/source-changed", wrapper.ClearTranslationSourceChanged)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/vulnatrix/preview", wrapper.PreviewVulnatrix)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/vulnatrix/import", wrapper.ImportVulnatrix)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/engagements/{id}/sarif", wrapper.ExportFindingsSarif)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/engagements/{id}/findings/from-template", wrapper.CreateFindingFromTemplate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/engagements/{id}/findings/{findingId}/template", wrapper.SaveFindingAsTemplate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/engagements/{id}/findings/{findingId}/status", wrapper.ChangeFindingStatus)

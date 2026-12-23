@@ -6,14 +6,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type SyntheticEvent } from "react";
 import { useFrozen } from "./frozen";
-import { ApiError, responseArray } from "../shared/api";
+import { ApiError, apiBaseUrl, responseArray, sameOriginFetch } from "../shared/api";
+import { attachmentName, saveBlob } from "../shared/download";
 import { toProblem, type Problem } from "../shared/problem";
 import { RemediationBadge } from "../shared/remediation";
 import { cardClass, dangerButton, inputClass, labelClass, primaryButton, secondaryButton } from "../shared/ui";
 import { AcknowledgeForm } from "./acknowledge";
 import {
   api,
+  plainCWE,
   responseFinding,
+  type CWE,
   type Finding,
   type FindingAsset,
   type FindingInput,
@@ -24,6 +27,9 @@ import {
   type Severity,
 } from "./api/client";
 import { CVSSBadge, CVSSCalculator, baseComplete, cvssReasonText, parseVector, ratingInfo, useCVSSScore, vectorVersion } from "./cvss";
+import { CWECell, CWEField, CWEView, cweRequest } from "./cwe";
+import { InternalNote, warningRationale } from "./vulnatrixNote";
+import { problemOf } from "./files";
 import { EvidenceProvider, EvidenceSection } from "./evidence";
 import { libraryErrorMessage, TemplatePicker } from "./library";
 import { localeLabel } from "./locales";
@@ -79,7 +85,7 @@ async function fetchFindings(eid: string): Promise<FindingList> {
   if (data === undefined) {
     throw new ApiError(response.status, response.headers.get("X-Request-ID") ?? undefined);
   }
-  return { items: responseArray(data.items), cvssDefault: data.cvss_default_version };
+  return { items: responseArray(data.items).map(plainCWE), cvssDefault: data.cvss_default_version };
 }
 
 async function fetchFinding(eid: string, fid: string): Promise<Finding> {
@@ -103,6 +109,7 @@ const fieldNames: Partial<Record<string, string>> = {
   references: "references",
   assets: "list of affected assets",
   severity_reason: "reason for the severity override",
+  cwe: "CWE",
 };
 
 /** The severity a CVSS rating stands for: a score of 0.0 is informational. */
@@ -144,6 +151,8 @@ export function findingReasonText(field: string, reason: string): string {
       return `A finding can have at most ${String(findingLimits.assets)} affected assets.`;
     case "unknown_severity":
       return "Choose a severity.";
+    case "unknown_cwe":
+      return "The CWE List of this Pentmax version does not have that CWE number. Choose an entry from the list.";
     case "unknown_evidence":
       return `The ${name} references evidence the finding does not have. Add the evidence first (a new finding gets evidence once it is saved), or check the number in ![alt](evidence:N).`;
     default:
@@ -219,7 +228,7 @@ function MessageLine({ message }: { readonly message: Message }) {
 
 // The section.
 
-type View = { kind: "list" } | { kind: "create" } | { kind: "library" } | { kind: "show"; id: string } | { kind: "edit"; id: string };
+type View = { kind: "list" } | { kind: "export" } | { kind: "create" } | { kind: "library" } | { kind: "show"; id: string } | { kind: "edit"; id: string };
 
 /** Marks a finding whose text was copied in another language than the report's. */
 function TranslationBadge() {
@@ -227,6 +236,92 @@ function TranslationBadge() {
     <span className="rounded bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-900" title="Copied from the library in another language">
       Needs translation
     </span>
+  );
+}
+
+/** The URL of the SARIF export. */
+function sarifUrl(engagementId: string, includeDrafts: boolean): string {
+  return `${apiBaseUrl("internal")}/engagements/${encodeURIComponent(engagementId)}/sarif?include_drafts=${String(includeDrafts)}`;
+}
+
+/** Why there is no SARIF file. */
+export function sarifErrorMessage(p: Problem): string {
+  if (p.code === "export_too_large") {
+    return "The findings hold too much text for one SARIF file, so nothing was exported.";
+  }
+  return p.status === 404
+    ? "The engagement no longer exists, or you may not see it any more."
+    : "The findings could not be exported. Please try again later.";
+}
+
+/** Says what the SARIF file holds before it is downloaded. */
+function SarifExport({
+  engagementId,
+  items,
+  onClose,
+}: {
+  readonly engagementId: string;
+  readonly items: readonly FindingSummary[];
+  readonly onClose: () => void;
+}) {
+  const [drafts, setDrafts] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Not a plain link: the browser would show a refusal only as a failed download.
+  async function download() {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await sameOriginFetch(new Request(sarifUrl(engagementId, drafts)));
+      if (response.ok) {
+        saveBlob(await response.blob(), attachmentName(response, `findings-${engagementId}.sarif`));
+      } else {
+        setError(sarifErrorMessage(await problemOf(response)));
+      }
+    } catch {
+      setError("The server could not be reached. Please try again later.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const final = items.filter((f) => f.status === "final").length;
+  const count = drafts ? items.length : final;
+  return (
+    <section className={`${cardClass} space-y-3`} aria-label="Export as SARIF">
+      <h4 className="font-semibold">Export as SARIF</h4>
+      <p className="text-sm">SARIF 2.1.0 is a file format to exchange findings with other tools.</p>
+      <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        The file holds client data: the full text of the findings and the affected assets, unencrypted. Give it only to people and tools that may see
+        it. Evidence, comments and internal notes are not in it. The export is recorded in the audit log.
+      </p>
+      <p className="text-sm">Findings of every remediation status are exported, resolved ones and accepted risks too; the file names the status.</p>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={drafts}
+          onChange={(e) => {
+            setDrafts(e.target.checked);
+          }}
+        />
+        Include findings that are not final ({items.length - final})
+      </label>
+      <div className="flex items-center gap-3">
+        <button type="button" className={primaryButton} disabled={busy} onClick={() => void download()}>
+          Download SARIF
+        </button>
+        <button type="button" className={secondaryButton} onClick={onClose}>
+          Close
+        </button>
+        <span className="text-sm text-ink-muted">{count === 1 ? "1 finding" : `${String(count)} findings`}</span>
+      </div>
+      {error !== null && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -275,32 +370,57 @@ export function FindingsSection({ engagementId, reportLocale = "en" }: { readonl
         <h3 id="findings-heading" className="font-semibold">
           Findings
         </h3>
-        {view.kind === "list" && !frozen && (
+        {view.kind === "list" && (
           <div className="flex gap-2">
-            <button
-              type="button"
-              className={secondaryButton}
-              onClick={() => {
-                setMessage(null);
-                setView({ kind: "library" });
-              }}
-            >
-              Add from library
-            </button>
-            <button
-              type="button"
-              className={secondaryButton}
-              onClick={() => {
-                setMessage(null);
-                setView({ kind: "create" });
-              }}
-            >
-              Add finding
-            </button>
+            {list.data !== undefined && list.data.items.length > 0 && (
+              <button
+                type="button"
+                className={secondaryButton}
+                onClick={() => {
+                  setMessage(null);
+                  setView({ kind: "export" });
+                }}
+              >
+                Export SARIF
+              </button>
+            )}
+            {!frozen && (
+              <>
+                <button
+                  type="button"
+                  className={secondaryButton}
+                  onClick={() => {
+                    setMessage(null);
+                    setView({ kind: "library" });
+                  }}
+                >
+                  Add from library
+                </button>
+                <button
+                  type="button"
+                  className={secondaryButton}
+                  onClick={() => {
+                    setMessage(null);
+                    setView({ kind: "create" });
+                  }}
+                >
+                  Add finding
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
       <MessageLine message={message} />
+      {view.kind === "export" && (
+        <SarifExport
+          engagementId={engagementId}
+          items={list.data?.items ?? []}
+          onClose={() => {
+            setView({ kind: "list" });
+          }}
+        />
+      )}
       {view.kind === "library" && (
         <TemplatePicker
           reportLocale={reportLocale}
@@ -350,6 +470,7 @@ export function FindingsSection({ engagementId, reportLocale = "en" }: { readonl
               <tr>
                 <th className="py-1 pr-3 font-medium">Severity</th>
                 <th className="py-1 pr-3 font-medium">CVSS</th>
+                <th className="py-1 pr-3 font-medium">CWE</th>
                 <th className="py-1 pr-3 font-medium">Title</th>
                 <th className="py-1 pr-3 font-medium">Status</th>
                 <th className="py-1 pr-3 font-medium">Remediation</th>
@@ -369,6 +490,9 @@ export function FindingsSection({ engagementId, reportLocale = "en" }: { readonl
                     )}
                   </td>
                   <td className="py-2 pr-3">{f.cvss === undefined ? <span className="text-ink-muted">–</span> : <CVSSBadge score={f.cvss} />}</td>
+                  <td className="py-2 pr-3">
+                    <CWECell cwe={f.cwe} />
+                  </td>
                   <td className="py-2 pr-3">
                     <button
                       type="button"
@@ -552,6 +676,11 @@ function FindingPanel({
           )}
         </section>
       )}
+      {f.cwe !== undefined && (
+        <section aria-label="CWE">
+          <CWEView cwe={f.cwe} rationale={warningRationale(f.cwe, f.vulnatrix?.note)} />
+        </section>
+      )}
       {f.translation_needed && (
         <p className="flex flex-wrap items-center gap-2 rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-900">
           <TranslationBadge />
@@ -565,6 +694,9 @@ function FindingPanel({
         {f.template !== undefined &&
           ` · from library template version ${String(f.template.version)} (${f.template.locale})${f.template.id === undefined ? ", since deleted" : ""}`}
       </p>
+      {f.vulnatrix !== undefined && (
+        <InternalNote id={f.vulnatrix.id} version={f.vulnatrix.version} note={f.vulnatrix.note} cwe={f.cwe} />
+      )}
       <EvidenceProvider engagementId={engagementId} findingId={f.id}>
         {sections.map(
           (s) =>
@@ -897,6 +1029,7 @@ function FindingEditor({
   const queryClient = useQueryClient();
   const [title, setTitle] = useState(initial?.title ?? "");
   const severity = useSeverityState(initial, cvssDefault);
+  const [cwe, setCWE] = useState<CWE | undefined>(initial?.cwe);
   const [text, setText] = useState({
     description: initial?.description ?? "",
     impact: initial?.impact ?? "",
@@ -917,6 +1050,7 @@ function FindingEditor({
     setBusy(true);
     const body: FindingInput = {
       ...toInput(title, severityRequest(severity), text, assets),
+      ...cweRequest(initial?.cwe, cwe),
       // Only a copy of a library template carries the mark.
       ...(initial?.template === undefined ? {} : { translation_needed: translationNeeded }),
       ...(acknowledge === undefined ? {} : { acknowledge: [...acknowledge] }),
@@ -991,6 +1125,7 @@ function FindingEditor({
           />
         </label>
         <SeverityFields state={severity} />
+        <CWEField value={cwe} onChange={setCWE} />
         {markdownFields.map((m) => (
           <MarkdownField
             key={m.key}

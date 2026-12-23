@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"reflect"
 	"slices"
 	"time"
 
@@ -20,6 +19,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/markdown"
 	"github.com/synt0x-lab/pentmax/internal/policy"
 	"github.com/synt0x-lab/pentmax/internal/scope"
+	"github.com/synt0x-lab/pentmax/internal/validate"
 )
 
 var (
@@ -186,7 +186,7 @@ func read(ctx context.Context, q *store.Queries, sc policy.InternalScope, eid id
 	if err := readFindings(ctx, q, sc, eid, entries, &d, s); err != nil {
 		return nil, err
 	}
-	makeVisible(reflect.ValueOf(&d))
+	validate.MakeVisible(&d)
 	s.Data = d
 	return s, nil
 }
@@ -243,6 +243,9 @@ func readFindings(ctx context.Context, q *store.Queries, sc policy.InternalScope
 		f, tenths, err := finding(ctx, user, r)
 		if err != nil {
 			return err
+		}
+		if e := findings.StoredCWE(r.Cwe); e != nil && d.Options.IncludeCWE {
+			f.CWE = &CWE{ID: e.ID, Name: e.Name}
 		}
 		list = append(list, stored{row: r, finding: f, tenths: tenths})
 		if findings.Status(r.Status) != findings.StatusFinal {

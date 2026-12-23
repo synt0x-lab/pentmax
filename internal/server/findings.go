@@ -441,7 +441,7 @@ func decodeFinding(w http.ResponseWriter, r *http.Request) (findings.Input, bool
 		return findings.Input{}, false
 	}
 	in := findings.Input{
-		Title: req.Title, CVSS: deref(req.Cvss), SeverityReason: deref(req.SeverityReason),
+		Title: req.Title, CVSS: deref(req.Cvss), SeverityReason: deref(req.SeverityReason), CWE: req.Cwe,
 		Description: deref(req.Description), Impact: deref(req.Impact),
 		Recommendation: deref(req.Recommendation), References: deref(req.References), Reason: deref(req.Reason),
 		TranslationNeeded: req.TranslationNeeded,
@@ -467,7 +467,7 @@ func decodeFinding(w http.ResponseWriter, r *http.Request) (findings.Input, bool
 func apiFindingSummary(it findings.Summary) internalapi.FindingSummary {
 	return internalapi.FindingSummary{
 		Id: it.ID, Title: it.Title, Severity: internalapi.Severity(it.Severity),
-		SeveritySource: internalapi.SeveritySource(it.Source), Cvss: apiCVSSOrNil(it.CVSS), AssetCount: it.AssetCount,
+		SeveritySource: internalapi.SeveritySource(it.Source), Cvss: apiCVSSOrNil(it.CVSS), Cwe: apiCWE(it.CWE), AssetCount: it.AssetCount,
 		TranslationNeeded: it.TranslationNeeded, Status: internalapi.FindingStatus(it.Status), Approved: it.Approved,
 		RemediationStatus: internalapi.RemediationStatus(it.RemediationStatus),
 		CommentCount:      it.CommentCount, Version: int(it.Version), CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt,
@@ -502,12 +502,12 @@ func apiFinding(f findings.Finding) internalapi.Finding {
 		importKey = &f.ImportKey
 	}
 	return internalapi.Finding{
-		Template: tpl, TranslationNeeded: f.TranslationNeeded, ImportKey: importKey,
+		Template: tpl, TranslationNeeded: f.TranslationNeeded, ImportKey: importKey, Vulnatrix: apiFindingVulnatrix(f.Vulnatrix),
 		Status: internalapi.FindingStatus(f.Status), Approved: f.Approved, CommentCount: f.CommentCount,
 		RemediationStatus: internalapi.RemediationStatus(f.RemediationStatus),
 		Submitted:         apiStamp(f.Submitted), Finalized: apiStamp(f.Finalized), Editors: editors,
 		Id: f.ID, Title: f.Title, Severity: internalapi.Severity(f.Severity),
-		SeveritySource: internalapi.SeveritySource(f.Source), SeverityReason: f.SeverityReason, Cvss: apiCVSSOrNil(f.CVSS),
+		SeveritySource: internalapi.SeveritySource(f.Source), SeverityReason: f.SeverityReason, Cvss: apiCVSSOrNil(f.CVSS), Cwe: apiCWE(f.CWE),
 		AssetCount: f.AssetCount, Version: int(f.Version), CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt,
 		Description: f.Description, Impact: f.Impact, Recommendation: f.Recommendation, References: f.References,
 		Docs: internalapi.FindingDocs{

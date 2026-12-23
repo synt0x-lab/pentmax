@@ -344,7 +344,7 @@ func (q *Queries) ListReportFindingAssets(ctx context.Context, arg ListReportFin
 }
 
 const listReportFindings = `-- name: ListReportFindings :many
-SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.severity_source, f.severity_reason,
+SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.severity_source, f.severity_reason, f.cwe,
        f.status, f.approved, f.translation_needed, f.description, f.impact, f.recommendation, f.refs, f.docs,
        f.docs_version, f.created_at
 FROM findings f
@@ -369,6 +369,7 @@ type ListReportFindingsRow struct {
 	CvssTenths        sql.NullInt16
 	SeveritySource    string
 	SeverityReason    string
+	Cwe               sql.NullInt32
 	Status            string
 	Approved          bool
 	TranslationNeeded bool
@@ -398,6 +399,7 @@ func (q *Queries) ListReportFindings(ctx context.Context, arg ListReportFindings
 			&i.CvssTenths,
 			&i.SeveritySource,
 			&i.SeverityReason,
+			&i.Cwe,
 			&i.Status,
 			&i.Approved,
 			&i.TranslationNeeded,
@@ -567,4 +569,120 @@ func (q *Queries) ListReportRetestResults(ctx context.Context, arg ListReportRet
 		return nil, err
 	}
 	return items, nil
+}
+
+const listSarifFindings = `-- name: ListSarifFindings :many
+SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.cwe, f.status, f.remediation_status,
+       f.description, f.impact, f.recommendation, f.refs, f.docs, f.docs_version
+FROM findings f
+WHERE f.engagement_id = ?
+  AND (CAST(? AS UNSIGNED) = 1 OR f.status = 'final')
+  AND (CAST(? AS UNSIGNED) = 1
+       OR EXISTS (SELECT 1 FROM engagement_assignments a
+                  WHERE a.engagement_id = f.engagement_id AND a.user_id = ?))
+ORDER BY f.created_at, f.id
+`
+
+type ListSarifFindingsParams struct {
+	EngagementID  id.ID
+	IncludeDrafts int64
+	ScopeAll      int64
+	ScopeUserID   id.ID
+}
+
+type ListSarifFindingsRow struct {
+	ID                id.ID
+	Title             string
+	Severity          string
+	CvssVector        string
+	CvssTenths        sql.NullInt16
+	Cwe               sql.NullInt32
+	Status            string
+	RemediationStatus string
+	Description       string
+	Impact            string
+	Recommendation    string
+	Refs              string
+	Docs              json.RawMessage
+	DocsVersion       uint16
+}
+
+// In the order of creation, so that a new finding only adds to the file.
+func (q *Queries) ListSarifFindings(ctx context.Context, arg ListSarifFindingsParams) ([]ListSarifFindingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSarifFindings,
+		arg.EngagementID,
+		arg.IncludeDrafts,
+		arg.ScopeAll,
+		arg.ScopeUserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSarifFindingsRow{}
+	for rows.Next() {
+		var i ListSarifFindingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Severity,
+			&i.CvssVector,
+			&i.CvssTenths,
+			&i.Cwe,
+			&i.Status,
+			&i.RemediationStatus,
+			&i.Description,
+			&i.Impact,
+			&i.Recommendation,
+			&i.Refs,
+			&i.Docs,
+			&i.DocsVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const measureSarifFindings = `-- name: MeasureSarifFindings :one
+
+SELECT CAST(COALESCE(SUM(LENGTH(f.description) + LENGTH(f.impact) + LENGTH(f.recommendation) + LENGTH(f.refs)
+       + (SELECT COALESCE(SUM(LENGTH(fa.target) + LENGTH(fa.ports)), 0) FROM finding_assets fa
+          WHERE fa.finding_id = f.id AND fa.engagement_id = f.engagement_id)), 0) AS SIGNED) AS bytes
+FROM findings f
+WHERE f.engagement_id = ?
+  AND (CAST(? AS UNSIGNED) = 1 OR f.status = 'final')
+  AND (CAST(? AS UNSIGNED) = 1
+       OR EXISTS (SELECT 1 FROM engagement_assignments a
+                  WHERE a.engagement_id = f.engagement_id AND a.user_id = ?))
+`
+
+type MeasureSarifFindingsParams struct {
+	EngagementID  id.ID
+	IncludeDrafts int64
+	ScopeAll      int64
+	ScopeUserID   id.ID
+}
+
+// SARIF export: a finding with what the export holds of it. The Vulnatrix
+// origin and note, the reason of a severity override, evidence and users are
+// not read.
+// The bytes of text and assets an export would read, checked before they are.
+func (q *Queries) MeasureSarifFindings(ctx context.Context, arg MeasureSarifFindingsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, measureSarifFindings,
+		arg.EngagementID,
+		arg.IncludeDrafts,
+		arg.ScopeAll,
+		arg.ScopeUserID,
+	)
+	var bytes int64
+	err := row.Scan(&bytes)
+	return bytes, err
 }

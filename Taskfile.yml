@@ -350,6 +350,12 @@ tasks:
           PENTMAX_REQUIRE_SPA: "1"
       - pnpm --filter @pentmax/web run e2e
 
+  cwe:generate:
+    desc: Regenerate the embedded CWE List from the pinned MITRE release (network)
+    cmds:
+      - go run ./internal/cwe/gen internal/cwe/cwe.json
+      - go test -count=1 ./internal/cwe/
+
   cvss:reference:
     desc: Regenerate the CVSS 4.0 tables and the reference vectors from the pinned FIRST calculators (network)
     cmds:

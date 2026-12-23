@@ -169,7 +169,7 @@ describe("reports section", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Make report version" }));
     expect((await screen.findByRole("status")).textContent).toBe("Version 4 is being rendered.");
     expect(await bodiesOf(fetchMock, `POST ${base}/reports`)).toEqual([
-      { template_version_id: tvID, include_authorizations: false, final_findings_only: false, docx: false },
+      { template_version_id: tvID, include_authorizations: false, final_findings_only: false, include_cwe: false, docx: false },
     ]);
   });
 
@@ -179,10 +179,14 @@ describe("reports section", () => {
     });
     const form = await screen.findByRole("form", { name: "New report version" });
     fireEvent.click(within(form).getByRole("checkbox", { name: /Also make a DOCX/ }));
+    // The CWE is an option of its own, off by default.
+    const cwe = within(form).getByRole("checkbox", { name: /Show the CWE/ });
+    expect(cwe).toHaveProperty("checked", false);
+    fireEvent.click(cwe);
     fireEvent.click(within(form).getByRole("button", { name: "Make report version" }));
     expect((await screen.findByRole("status")).textContent).toBe("Version 4 is being rendered.");
     expect(await bodiesOf(fetchMock, `POST ${base}/reports`)).toEqual([
-      { template_version_id: tvID, include_authorizations: false, final_findings_only: true, docx: true },
+      { template_version_id: tvID, include_authorizations: false, final_findings_only: true, include_cwe: true, docx: true },
     ]);
   });
 
@@ -450,6 +454,7 @@ describe("report texts", () => {
         template_version_id: retestTV,
         include_authorizations: false,
         final_findings_only: false,
+        include_cwe: false,
         docx: true,
         retest: { retest_id: "0190a5e4-7b1c-7d2e-8f3a-1234567890c1", original_report_version_id: version.id },
       },

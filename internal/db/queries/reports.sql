@@ -64,8 +64,8 @@ SELECT last_report_number FROM engagements WHERE id = ?;
 -- scope: locked-by: LockEngagement
 INSERT INTO report_versions (id, engagement_id, number, kind, retest_id, original_report_version_id,
                              template_version_id, locale, include_authorizations,
-                             final_findings_only, docx, generated_at, requested_by, job_id, diagnostics)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '');
+                             final_findings_only, include_cwe, docx, generated_at, requested_by, job_id, diagnostics)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '');
 
 -- name: GetRetestReportRound :one
 -- scope: locked-by: LockEngagement
@@ -101,7 +101,7 @@ SELECT r.id, r.number, r.kind, r.retest_id, rt.number AS retest_number, r.origin
                WHERE n.engagement_id = r.engagement_id AND n.kind = 'report' AND n.finalized_at IS NOT NULL
                  AND n.number > o.number) AS original_superseded,
        r.template_version_id, tv.number AS template_version_number, t.name AS template_name,
-       r.locale, r.include_authorizations, r.final_findings_only, r.docx, r.generated_at,
+       r.locale, r.include_authorizations, r.final_findings_only, r.include_cwe, r.docx, r.generated_at,
        r.requested_by, q.display_name AS requested_by_name, r.status, r.attachment_id, r.pdf_sha256, r.pdf_size,
        r.data_sha256, r.docx_sha256, r.docx_size, r.findings, r.findings_not_final, r.translation_needed, r.assets_out_of_scope,
        r.cvss_stale, r.catalog_fallbacks,
@@ -134,7 +134,7 @@ SELECT r.id, r.number, r.kind, r.retest_id, rt.number AS retest_number, r.origin
                WHERE n.engagement_id = r.engagement_id AND n.kind = 'report' AND n.finalized_at IS NOT NULL
                  AND n.number > o.number) AS original_superseded,
        r.template_version_id, tv.number AS template_version_number, t.name AS template_name,
-       r.locale, r.include_authorizations, r.final_findings_only, r.docx, r.generated_at,
+       r.locale, r.include_authorizations, r.final_findings_only, r.include_cwe, r.docx, r.generated_at,
        r.requested_by, q.display_name AS requested_by_name, r.status, r.attachment_id, r.pdf_sha256, r.pdf_size,
        r.data_sha256, r.docx_sha256, r.docx_size, r.findings, r.findings_not_final, r.translation_needed, r.assets_out_of_scope,
        r.cvss_stale, r.catalog_fallbacks,
@@ -197,7 +197,7 @@ WHERE id = ? AND engagement_id = ?;
 -- scope: unscoped: job: render job, keyed by the version ID of its payload
 SELECT r.id, r.engagement_id, r.number, r.kind, r.retest_id, r.original_report_version_id,
        r.template_version_id, tv.template_id, tv.kind AS template_kind, r.locale,
-       r.include_authorizations, r.final_findings_only, r.docx, r.generated_at, r.requested_by, r.status
+       r.include_authorizations, r.final_findings_only, r.include_cwe, r.docx, r.generated_at, r.requested_by, r.status
 FROM report_versions r
 JOIN report_template_versions tv ON tv.id = r.template_version_id
 WHERE r.id = ?;

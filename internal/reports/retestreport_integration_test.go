@@ -145,6 +145,7 @@ func TestRetestReport(t *testing.T) {
 		"report template":        {input(report.Options{}, e.tv.ID, r.ID, v2.ID), "template_version_id", reports.ReasonKindMismatch},
 		"retest template only":   {reports.GenerateInput{TemplateVersionID: rtv.ID}, "template_version_id", reports.ReasonKindMismatch},
 		"options":                {input(report.Options{IncludeAuthorizations: true}, rtv.ID, r.ID, v2.ID), "options", reports.ReasonNotForRetest},
+		"option CWE":             {input(report.Options{IncludeCWE: true}, rtv.ID, r.ID, v2.ID), "options", reports.ReasonNotForRetest},
 		"unknown round":          {input(report.Options{}, rtv.ID, v2.ID, v2.ID), "retest_id", reports.ReasonUnknownRetest},
 		"draft original":         {input(report.Options{}, rtv.ID, r.ID, draft.ID), "original_report_version_id", reports.ReasonNotFinalReport},
 		"unknown original":       {input(report.Options{}, rtv.ID, r.ID, r.ID), "original_report_version_id", reports.ReasonNotFinalReport},

@@ -30,9 +30,10 @@ type Prepared struct {
 // Prepare validates in for a tool import on behalf of user and parses its
 // Markdown, with the rules of a finding created by hand. A *FieldError
 // names the invalid field. Scope warnings are acknowledged for the import
-// as a whole (CreateImported), so in carries none.
+// as a whole (CreateImported), so in carries none; nor does it name a CWE
+// (the importers do not read one).
 func Prepare(ctx context.Context, user id.ID, in Input, importKey string) (Prepared, error) {
-	in.Acknowledge, in.Reason, in.TranslationNeeded = nil, "", nil
+	in.Acknowledge, in.Reason, in.TranslationNeeded, in.CWE = nil, "", nil, nil
 	if k, ok := validate.Line(importKey, 1, MaxImportKey); !ok || k != importKey {
 		return Prepared{}, fieldErr("import_key", ReasonInvalid)
 	}

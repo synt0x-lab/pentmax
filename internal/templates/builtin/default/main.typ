@@ -315,6 +315,10 @@
     ..(if f.cvss != none {
       (label-cell("finding.cvss"), [#fmt-decimal(f.cvss.score) (#t("severity." + f.cvss.rating)) · #wrap(f.cvss.vector)])
     } else { () }),
+    ..(if f.cwe != none {
+      let name = if f.cwe.name != "" { ": " + f.cwe.name } else { "" }
+      (label-cell("finding.cwe"), wrap("CWE-" + str(f.cwe.id) + name))
+    } else { () }),
     ..(if f.severity_reason != "" {
       (label-cell("finding.severity_reason"), wrap(f.severity_reason))
     } else { () }),

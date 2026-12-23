@@ -199,6 +199,10 @@ const (
 	ActionFindingCreate = "finding.create"
 	ActionFindingUpdate = "finding.update"
 	ActionFindingDelete = "finding.delete"
+	// An export of an engagement's findings as a file, recorded before the file
+	// is sent: details hold the format, the number of findings, whether drafts
+	// were included and the SHA-256 of the file.
+	ActionFindingExport = "finding.export"
 	// Finding status and comments: a status change records
 	// the action, both statuses, whether it was an approval, acknowledged
 	// warning codes with the timeline event and a MAC of the reason (a
@@ -229,6 +233,13 @@ const (
 	ActionTemplateDelete            = "library.template_delete"
 	ActionTemplateTranslationPut    = "library.translation_put"
 	ActionTemplateTranslationDelete = "library.translation_delete"
+	// An import of a Vulnatrix release, without a target; details hold its
+	// version, the SHA-256 of the uploaded SHA256SUMS and dataset, whether the
+	// admin confirmed having checked the signature, and the number of
+	// templates per outcome. Every template it created or changed has an event
+	// of its own before it, with "origin" vulnatrix, the Vulnatrix ID and the
+	// release; "overwrote_local_edit" is set where an edit made here was lost.
+	ActionVulnatrixImport = "library.vulnatrix_import"
 	// Storage key rotation (`pentmax storage rewrap`, CLI): details hold the
 	// new key ID and the number of rewrapped files.
 	ActionStorageRewrap = "storage.rewrap"
@@ -372,8 +383,9 @@ type Event struct {
 	// update/delete, a contact for client.contact_*, an engagement for
 	// engagement.*, scope.*, file.*, authorization.*, testing_window.* and
 	// emergency_contact.*, finding.* and evidence.*, a finding template for
-	// library.*, a backup run for backup.create; none for storage.rewrap,
-	// settings.update and backup.restore.
+	// library.* except library.vulnatrix_import, a backup run for
+	// backup.create; none for that import, storage.rewrap, settings.update
+	// and backup.restore.
 	TargetID id.ID
 	// ClientIP is the client address (clientip package).
 	ClientIP string

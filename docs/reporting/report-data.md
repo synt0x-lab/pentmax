@@ -91,7 +91,7 @@ In short:
 | `kind` | `report` (a retest report has data of its own, see below) |
 | `generated_at` | time the report version is made for |
 | `locale` | report locale (BCP 47) |
-| `options` | `include_authorizations`: the report asks for the authorization appendix; without it `authorizations` is empty. `final_findings_only`: `findings` holds only final findings |
+| `options` | `include_authorizations`: the report asks for the authorization appendix; without it `authorizations` is empty. `final_findings_only`: `findings` holds only final findings. `include_cwe`: the report asks for the CWE of the findings; without it every `cwe` is `null` |
 | `engagement` | `id`, `name`, `state`, `client.name`, `owner.name`, `team[].name` |
 | `management_summary` | document tree of the summary the team wrote for the engagement's reports; an empty document (no `children`) when there is none. It never shows evidence |
 | `scope[]` | `type`, `target`, `ports`, `in_scope` |
@@ -109,10 +109,15 @@ A finding:
 | `severity` | info, low, medium, high, critical |
 | `severity_source`, `severity_reason` | `cvss` or `manual`; why a manual severity overrides the CVSS rating (empty otherwise) |
 | `cvss` | `null` or `version`, `vector`, `score` ("9.8"), `score_tenths` (98), `rating`, `kind` |
+| `cwe` | `null` or `id` (79), `name` ("" for a number the CWE List of this Pentmax does not have) |
 | `status`, `approved` | draft, in_review, final; approval by a reviewer |
 | `description`, `impact`, `recommendation`, `references` | document trees |
 | `assets[]` | `type`, `target`, `ports`, `coverage` (in_scope, out_of_scope, not_in_scope) |
 | `evidence[]` | `number`, `caption`, `file_name`, `image` (`null` or `path`, `format`, `width`, `height` in pixels), `missing` (why there is no image) |
+
+`options.include_cwe` and `cwe` were added to schema 1 after 0.2.0; a template
+that ignores them stays valid. A template that shows the CWE must check
+`f.cwe != none`, because the option is off by default.
 
 Not in the data, by design: notes of any kind, client contacts, emergency
 contacts, comments, the timeline and e-mail addresses.

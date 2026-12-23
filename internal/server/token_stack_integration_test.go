@@ -67,14 +67,14 @@ func TestTokensOnTheRealStack(t *testing.T) {
 		t.Fatalf("list engagements = %d: %s", code, out)
 	}
 	for _, target := range []string{
-		base, base + "/scope", base + "/findings", base + "/findings/" + mine["findingId"].String(),
+		base, base + "/scope", base + "/findings", base + "/sarif", base + "/findings/" + mine["findingId"].String(),
 		base + "/findings/" + mine["findingId"].String() + "/evidence",
 	} {
 		if code, out := s.bearer(t, read, http.MethodGet, target, "", nil); code != http.StatusOK {
 			t.Errorf("GET %s = %d: %s", target, code, out)
 		}
 	}
-	for _, target := range []string{foreign, foreign + "/findings", foreign + "/findings/" + theirs["findingId"].String()} {
+	for _, target := range []string{foreign, foreign + "/findings", foreign + "/sarif", foreign + "/findings/" + theirs["findingId"].String()} {
 		if code, _ := s.bearer(t, write, http.MethodGet, target, "", nil); code != http.StatusNotFound {
 			t.Errorf("GET %s (not assigned) = %d", target, code)
 		}

@@ -43,10 +43,11 @@ func (l *list) Set(v string) error {
 // findingFlags are the flags of findings create and update.
 type findingFlags struct {
 	from                                            string
-	title, severity, cvss, severityReason           optString
+	title, severity, cvss, severityReason, cwe      optString
 	description, impact, recommendation, references optString
 	acknowledge                                     list
 	reason                                          optString
+	cweNumber                                       int                         // -cwe, after prepare
 	version                                         *int                        // update only
 	input                                           internalclient.FindingInput // -from, after prepare
 	fromGiven                                       bool
@@ -59,6 +60,7 @@ func newFindingFlags(fs *flag.FlagSet) *findingFlags {
 	fs.Var(&f.severity, "severity", "")
 	fs.Var(&f.cvss, "cvss", "")
 	fs.Var(&f.severityReason, "severity-reason", "")
+	fs.Var(&f.cwe, "cwe", "")
 	fs.Var(&f.description, "description", "")
 	fs.Var(&f.impact, "impact", "")
 	fs.Var(&f.recommendation, "recommendation", "")
@@ -117,11 +119,36 @@ func (f *findingFlags) prepare(c *cli) error {
 			return err
 		}
 	}
+	if f.cwe.set {
+		n, err := parseCWE(f.cwe.value)
+		if err != nil {
+			return err
+		}
+		f.cweNumber = n
+	}
 	if len(f.acknowledge) > 0 && !f.reason.set && (f.input.Reason == nil || *f.input.Reason == "") {
 		return errors.New("-acknowledge needs a -reason")
 	}
 	c.finding = f
 	return nil
+}
+
+// parseCWE reads "79" or "CWE-79"; an empty value is 0, none. The server
+// knows which numbers exist.
+func parseCWE(s string) (int, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, nil
+	}
+	digits := s
+	if len(s) > 4 && strings.EqualFold(s[:4], "CWE-") {
+		digits = s[4:]
+	}
+	n, err := strconv.ParseUint(digits, 10, 31)
+	if err != nil {
+		return 0, fmt.Errorf("-cwe: %q is not a CWE number (79 or CWE-79)", s)
+	}
+	return int(n), nil
 }
 
 // readAt replaces a value "@path" with the content of the file; "@@"
@@ -175,6 +202,10 @@ func (f *findingFlags) apply(in *internalclient.FindingInput) {
 	}
 	set(f.cvss, &in.Cvss)
 	set(f.severityReason, &in.SeverityReason)
+	if f.cwe.set {
+		n := f.cweNumber
+		in.Cwe = &n
+	}
 	set(f.description, &in.Description)
 	set(f.impact, &in.Impact)
 	set(f.recommendation, &in.Recommendation)
@@ -207,6 +238,9 @@ func merge(dst *internalclient.FindingInput, src internalclient.FindingInput) {
 			*p.dst = *p.src
 		}
 	}
+	if src.Cwe != nil {
+		dst.Cwe = src.Cwe
+	}
 	if src.Assets != nil {
 		dst.Assets = src.Assets
 	}
@@ -218,7 +252,9 @@ func merge(dst *internalclient.FindingInput, src internalclient.FindingInput) {
 	}
 }
 
-// fromFinding is the input that saves f unchanged.
+// fromFinding is the input that saves f unchanged. It leaves out what the
+// server keeps when it is absent: the translation mark and the CWE (which
+// may be one that the server's list no longer has).
 func fromFinding(f *internalclient.Finding) internalclient.FindingInput {
 	str := func(s string) *string { return &s }
 	in := internalclient.FindingInput{

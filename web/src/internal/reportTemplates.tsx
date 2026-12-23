@@ -7,7 +7,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { ApiError, apiBaseUrl, responseArray, sameOriginFetch } from "../shared/api";
-import { saveBlob } from "../shared/download";
+import { attachmentName, saveBlob } from "../shared/download";
 import { type Problem } from "../shared/problem";
 import { cardClass, dangerButton, inputClass, labelClass, secondaryButton } from "../shared/ui";
 import { api, type ReportTemplate, type ReportTemplateVersion } from "./api/client";
@@ -140,12 +140,6 @@ function errorMessage(p: Problem, maxBytes?: number): Message {
 }
 
 const unreachable: Message = { ok: false, text: "The server could not be reached. Please try again later." };
-
-/** "acme-v3-preview-de.pdf" from the response, or a fallback. */
-function attachmentName(response: Response, fallback: string): string {
-  const m = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
-  return m?.[1] ?? fallback;
-}
 
 export function ReportTemplatesPage() {
   const queryClient = useQueryClient();

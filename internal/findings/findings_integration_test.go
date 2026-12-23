@@ -16,6 +16,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/audit"
 	"github.com/synt0x-lab/pentmax/internal/audit/audittest"
 	"github.com/synt0x-lab/pentmax/internal/clients"
+	"github.com/synt0x-lab/pentmax/internal/cwe"
 	"github.com/synt0x-lab/pentmax/internal/db/dbtest"
 	"github.com/synt0x-lab/pentmax/internal/db/store"
 	"github.com/synt0x-lab/pentmax/internal/engagements"
@@ -475,6 +476,81 @@ func TestStoredScoreIsKept(t *testing.T) {
 		if _, err := e.db.ExecContext(ctx, q, f.ID); err == nil {
 			t.Errorf("%s was accepted", q)
 		}
+	}
+}
+
+// TestFindingCWE: an optional entry of the pinned CWE List. An absent number
+// keeps the stored one, so that a client that does not know the field cannot
+// clear it.
+func TestFindingCWE(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	in := func(n *int) findings.Input { return findings.Input{Title: "XSS", Severity: "high", CWE: n} }
+
+	for _, n := range []int{-79, 99998, 99999} {
+		if _, err := e.svc.Create(ctx, e.peteSc, e.pete, e.own, in(&n)); !isField(err, "cwe", findings.ReasonUnknownCWE) {
+			t.Errorf("create with CWE %d = %v", n, err)
+		}
+	}
+	f, err := e.svc.Create(ctx, e.peteSc, e.pete, e.own, in(nil))
+	if err != nil || f.CWE != nil {
+		t.Fatalf("without a CWE = %+v, %v", f.CWE, err)
+	}
+	update := func(n *int) error {
+		t.Helper()
+		got, err := e.svc.Update(ctx, e.peteSc, e.pete, e.own, f.ID, f.Version, in(n))
+		if err == nil {
+			f = got
+		}
+		return err
+	}
+	if err := update(new(79)); err != nil || f.CWE == nil || f.CWE.ID != 79 || f.CWE.Name == "" || len(f.CWE.Warnings) != 0 {
+		t.Fatalf("set = %+v, %v", f.CWE, err)
+	}
+	ev, _ := audittest.Find(t, e.db, audit.ActionFindingUpdate, audit.OutcomeSuccess)
+	if ev.Details["changed"] != "cwe" {
+		t.Errorf("event = %+v", ev.Details)
+	}
+	if err := update(nil); err != nil || f.CWE == nil || f.CWE.ID != 79 {
+		t.Errorf("absent = %+v, %v", f.CWE, err)
+	}
+	if err := update(new(99999)); !isField(err, "cwe", findings.ReasonUnknownCWE) {
+		t.Errorf("unknown = %v", err)
+	}
+	// A poor choice is taken, with a warning.
+	if err := update(new(20)); err != nil || !slices.Equal(f.CWE.Warnings, []string{cwe.WarnDiscouraged}) {
+		t.Errorf("discouraged = %+v, %v", f.CWE, err)
+	}
+	list, err := e.svc.List(ctx, e.peteSc, e.own)
+	if err != nil || len(list) != 1 || list[0].CWE == nil || list[0].CWE.ID != 20 {
+		t.Errorf("list = %+v, %v", list, err)
+	}
+	if err := update(new(0)); err != nil || f.CWE != nil {
+		t.Errorf("clear = %+v, %v", f.CWE, err)
+	}
+
+	// A number that a later list no longer has stays readable and does not
+	// block other changes, whether the client repeats it or not.
+	if _, err := e.db.ExecContext(ctx, "UPDATE findings SET cwe = 99999 WHERE id = ?", f.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []*int{nil, new(99999)} {
+		if err := update(n); err != nil || f.CWE == nil || f.CWE.ID != 99999 || !slices.Equal(f.CWE.Warnings, []string{cwe.WarnUnknown}) {
+			t.Errorf("stored unknown number = %+v, %v", f.CWE, err)
+		}
+	}
+	if _, err := e.db.ExecContext(ctx, "UPDATE findings SET cwe = 0 WHERE id = ?", f.ID); err == nil {
+		t.Error("the database takes CWE 0")
+	}
+
+	// It is content: locked with the rest once the finding is final.
+	f, err = e.svc.ChangeStatus(ctx, e.peteSc, e.pete, e.own, f.ID, f.Version, findings.StatusInput{Action: string(findings.ActionFinalize)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := update(new(79)); err == nil {
+		t.Error("the CWE of a final finding was changed")
 	}
 }
 

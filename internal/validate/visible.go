@@ -1,25 +1,23 @@
-package report
+package validate
 
 import (
 	"fmt"
 	"reflect"
 	"strings"
-
-	"github.com/synt0x-lab/pentmax/internal/validate"
 )
 
-// visible replaces the characters that input validation refuses (control
+// Visible replaces the characters that input validation refuses (control
 // characters other than newline and tab, bidirectional formatting
 // characters) with their code point in brackets, "[U+202E]". Validated
 // input has none; data that bypassed validation (older rows, manual
-// database changes) must still not hide or reorder text in a report.
-func visible(s string) string {
-	if !strings.ContainsFunc(s, validate.ForbiddenInText) {
+// database changes) must still not hide or reorder text in a report or an export.
+func Visible(s string) string {
+	if !strings.ContainsFunc(s, ForbiddenInText) {
 		return s
 	}
 	var b strings.Builder
 	for _, r := range s {
-		if validate.ForbiddenInText(r) {
+		if ForbiddenInText(r) {
 			fmt.Fprintf(&b, "[U+%04X]", r)
 		} else {
 			b.WriteRune(r)
@@ -28,14 +26,16 @@ func visible(s string) string {
 	return b.String()
 }
 
-// makeVisible applies visible to every string reachable from v (a pointer
-// to report data): fields, slice elements, pointers. Reflection keeps a new
-// field from being missed.
+// MakeVisible applies Visible to every string reachable from the struct that p
+// points to: fields, slice elements, pointers. Reflection keeps a new field
+// from being missed.
+func MakeVisible(p any) { makeVisible(reflect.ValueOf(p)) }
+
 func makeVisible(v reflect.Value) {
 	switch v.Kind() {
 	case reflect.String:
 		if v.CanSet() {
-			v.SetString(visible(v.String()))
+			v.SetString(Visible(v.String()))
 		}
 	case reflect.Pointer, reflect.Interface:
 		if !v.IsNil() {

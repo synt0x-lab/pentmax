@@ -35,10 +35,12 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/portal"
 	"github.com/synt0x-lab/pentmax/internal/questionnaire"
 	"github.com/synt0x-lab/pentmax/internal/roe"
+	"github.com/synt0x-lab/pentmax/internal/sarif"
 	"github.com/synt0x-lab/pentmax/internal/scope"
 	"github.com/synt0x-lab/pentmax/internal/session"
 	"github.com/synt0x-lab/pentmax/internal/settings"
 	"github.com/synt0x-lab/pentmax/internal/useradmin"
+	"github.com/synt0x-lab/pentmax/internal/vulnatrix"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite the golden files under testdata/")
@@ -264,6 +266,7 @@ var routeObjects = map[string]string{
 	"DELETE /api/internal/engagements/{id}/findings/{findingId}/evidence/{evidenceId}":               "evidence (scoped)",
 	"GET /api/internal/engagements/{id}/findings/{findingId}/evidence/{evidenceId}/content":          "evidence (scoped)",
 	"GET /api/internal/engagements/{id}/findings/{findingId}/evidence/{evidenceId}/preview":          "evidence (scoped)",
+	"GET /api/internal/engagements/{id}/sarif":                                                       "finding (scoped)",
 	"GET /api/internal/engagements/{id}/storage":                                                     "evidence (scoped)",
 	"POST /api/internal/engagements/{id}/findings/from-template":                                     "finding (scoped)",
 	"POST /api/internal/engagements/{id}/findings/{findingId}/template":                              "finding (scoped)",
@@ -328,6 +331,7 @@ var routeObjects = map[string]string{
 	"DELETE /api/internal/library/templates/{templateId}":                                                      "template (organization-wide)",
 	"PUT /api/internal/library/templates/{templateId}/translations/{locale}":                                   "template (organization-wide)",
 	"DELETE /api/internal/library/templates/{templateId}/translations/{locale}":                                "template (organization-wide)",
+	"DELETE /api/internal/library/templates/{templateId}/translations/{locale}/source-changed":                 "template (organization-wide)",
 	"POST /api/internal/report-templates/{templateId}/versions":                                                "report template (admin-only)",
 	"DELETE /api/internal/report-templates/{templateId}/versions/{versionId}":                                  "report template (admin-only)",
 	"GET /api/internal/report-templates/{templateId}/versions/{versionId}/content":                             "report template (admin-only)",
@@ -900,6 +904,14 @@ func (w lifecycleTripwire) Tombstones(context.Context) ([]lifecycle.TombstoneRec
 	return nil, nil
 }
 
+// sarifTripwire implements SarifExporter with the shared counter.
+type sarifTripwire struct{ *tripwire }
+
+func (w sarifTripwire) Export(context.Context, policy.InternalScope, audit.Actor, id.ID, sarif.Options) (sarif.File, error) {
+	w.hit()
+	return sarif.File{}, sarif.ErrNotFound
+}
+
 // findingsTripwire implements FindingsAdmin with the shared counter.
 type findingsTripwire struct{ *tripwire }
 
@@ -994,7 +1006,7 @@ func (w libraryTripwire) CreateFromFinding(context.Context, policy.InternalScope
 	return library.Template{}, library.ErrNotFound
 }
 
-func (w libraryTripwire) Update(context.Context, audit.Actor, id.ID, uint32, findings.SeverityInput) (library.Template, error) {
+func (w libraryTripwire) Update(context.Context, audit.Actor, id.ID, uint32, library.Classification) (library.Template, error) {
 	w.hit()
 	return library.Template{}, library.ErrNotFound
 }
@@ -1007,6 +1019,21 @@ func (w libraryTripwire) PutTranslation(context.Context, audit.Actor, id.ID, uin
 func (w libraryTripwire) DeleteTranslation(context.Context, audit.Actor, id.ID, uint32, string) (library.Template, error) {
 	w.hit()
 	return library.Template{}, library.ErrNotFound
+}
+
+func (w libraryTripwire) ClearSourceChanged(context.Context, audit.Actor, id.ID, uint32, string) (library.Template, error) {
+	w.hit()
+	return library.Template{}, library.ErrNotFound
+}
+
+func (w libraryTripwire) PreviewVulnatrix(context.Context, audit.Actor, vulnatrix.Files) (library.VulnatrixPreview, error) {
+	w.hit()
+	return library.VulnatrixPreview{}, library.ErrNotFound
+}
+
+func (w libraryTripwire) ImportVulnatrix(context.Context, audit.Actor, library.VulnatrixImport) (library.VulnatrixResult, error) {
+	w.hit()
+	return library.VulnatrixResult{}, library.ErrNotFound
 }
 
 func (w libraryTripwire) Delete(context.Context, audit.Actor, id.ID, uint32) error {
@@ -1166,7 +1193,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 	s := New(config.Default().Server, slog.New(slog.DiscardHandler), Options{
 		Sessions: sessions, Auth: backend, Users: backend, Clients: clientTripwire{backend},
 		Engagements: engagementTripwire{backend}, Scope: scopeTripwire{backend}, Files: fileTripwire{backend},
-		Rules: rulesTripwire{backend}, Lifecycle: lifecycleTripwire{backend}, Findings: findingsTripwire{backend},
+		Rules: rulesTripwire{backend}, Lifecycle: lifecycleTripwire{backend}, Findings: findingsTripwire{backend}, Sarif: sarifTripwire{backend},
 		Evidence: evidenceTripwire{backend}, Library: libraryTripwire{backend}, Settings: settingsTripwire{backend},
 		Portal: portalTripwire{backend}, Questionnaires: questionnaireTripwire{backend}, SPA: testSPA(),
 		Tokens: tokenTripwire{backend, tokens},

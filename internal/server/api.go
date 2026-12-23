@@ -200,6 +200,7 @@ var (
 		// only, the service's rule) accept API tokens.
 		"GET /api/internal/engagements/{id}/findings":                       policy.InternalRead,
 		"POST /api/internal/engagements/{id}/findings":                      policy.InternalWrite,
+		"GET /api/internal/engagements/{id}/sarif":                          policy.InternalRead,
 		"POST /api/internal/engagements/{id}/findings/from-template":        policy.InternalUser,
 		"POST /api/internal/engagements/{id}/findings/{findingId}/template": policy.InternalUser,
 		"GET /api/internal/engagements/{id}/findings/{findingId}":           policy.InternalRead,
@@ -285,16 +286,22 @@ var (
 		"GET /api/internal/engagements/{id}/storage":                                            policy.InternalUser,
 		// CVSS calculator: scores a vector, stores nothing.
 		"POST /api/internal/cvss/score": policy.InternalUser,
+		// The pinned CWE List, for the picker of findings and templates.
+		"GET /api/internal/cwe": policy.InternalUser,
 		// Finding library: organization-wide, read and
 		// extended by every internal user; deleting a template is for admins.
-		"GET /api/internal/report-locales":                                          policy.InternalUser,
-		"GET /api/internal/library/templates":                                       policy.InternalUser,
-		"POST /api/internal/library/templates":                                      policy.InternalUser,
-		"GET /api/internal/library/templates/{templateId}":                          policy.InternalUser,
-		"PUT /api/internal/library/templates/{templateId}":                          policy.InternalUser,
-		"DELETE /api/internal/library/templates/{templateId}":                       policy.Admin,
-		"PUT /api/internal/library/templates/{templateId}/translations/{locale}":    policy.InternalUser,
-		"DELETE /api/internal/library/templates/{templateId}/translations/{locale}": policy.InternalUser,
+		"GET /api/internal/report-locales":                                                         policy.InternalUser,
+		"GET /api/internal/library/templates":                                                      policy.InternalUser,
+		"POST /api/internal/library/templates":                                                     policy.InternalUser,
+		"GET /api/internal/library/templates/{templateId}":                                         policy.InternalUser,
+		"PUT /api/internal/library/templates/{templateId}":                                         policy.InternalUser,
+		"DELETE /api/internal/library/templates/{templateId}":                                      policy.Admin,
+		"PUT /api/internal/library/templates/{templateId}/translations/{locale}":                   policy.InternalUser,
+		"DELETE /api/internal/library/templates/{templateId}/translations/{locale}":                policy.InternalUser,
+		"DELETE /api/internal/library/templates/{templateId}/translations/{locale}/source-changed": policy.InternalUser,
+		// An import writes many templates at once and can overwrite edits.
+		patternVulnatrixPreview: policy.Admin,
+		patternVulnatrixImport:  policy.Admin,
 		// Scoping questionnaires: templates are organization-wide,
 		// read by internal users and changed by admins; questionnaires are
 		// sent, read, returned and converted by admins and the engagement's
@@ -427,6 +434,7 @@ type internalAPI struct {
 	files          *filesAPI
 	rules          *rulesAPI
 	findings       *findingsAPI
+	sarif          *sarifAPI
 	evidence       *evidenceAPI
 	library        *libraryAPI
 	settings       *settingsAPI
@@ -1028,6 +1036,12 @@ func (a *internalAPI) DeleteEmergencyContact(w http.ResponseWriter, r *http.Requ
 	a.rules.deleteContact(w, r, eid, cid, p.IfMatch)
 }
 
+func (a *internalAPI) ExportFindingsSarif(w http.ResponseWriter, r *http.Request, eid internalapi.EngagementID,
+	p internalapi.ExportFindingsSarifParams,
+) {
+	a.sarif.export(w, r, eid, p.IncludeDrafts != nil && *p.IncludeDrafts)
+}
+
 func (a *internalAPI) ListFindings(w http.ResponseWriter, r *http.Request, eid internalapi.EngagementID) {
 	a.findings.list(w, r, eid)
 }
@@ -1252,6 +1266,10 @@ func (a *internalAPI) UpdateSettings(w http.ResponseWriter, r *http.Request, p i
 	a.settings.update(w, r, p.IfMatch)
 }
 
+func (a *internalAPI) ListCWE(w http.ResponseWriter, r *http.Request) {
+	listCWE(w, r)
+}
+
 func (a *internalAPI) ListReportLocales(w http.ResponseWriter, r *http.Request) {
 	a.library.locales(w, r)
 }
@@ -1282,6 +1300,20 @@ func (a *internalAPI) DeleteTemplateTranslation(w http.ResponseWriter, r *http.R
 	locale internalapi.Locale, p internalapi.DeleteTemplateTranslationParams,
 ) {
 	a.library.deleteTranslation(w, r, tid, locale, p.IfMatch)
+}
+
+func (a *internalAPI) ClearTranslationSourceChanged(w http.ResponseWriter, r *http.Request, tid internalapi.TemplateID,
+	locale internalapi.Locale, p internalapi.ClearTranslationSourceChangedParams,
+) {
+	a.library.clearSourceChanged(w, r, tid, locale, p.IfMatch)
+}
+
+func (a *internalAPI) PreviewVulnatrix(w http.ResponseWriter, r *http.Request) {
+	a.library.previewVulnatrix(w, r)
+}
+
+func (a *internalAPI) ImportVulnatrix(w http.ResponseWriter, r *http.Request) {
+	a.library.importVulnatrix(w, r)
 }
 
 func internalSession(p identity.Principal) internalapi.Session {

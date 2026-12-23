@@ -48,10 +48,15 @@ export type FindingInput = components["schemas"]["FindingInput"];
 export type FindingAsset = components["schemas"]["FindingAsset"];
 export type CVSSScore = components["schemas"]["CVSSScore"];
 export type CVSSVersion = components["schemas"]["CVSSVersion"];
+export type CWE = components["schemas"]["CWE"];
 export type Evidence = components["schemas"]["Evidence"];
 export type TemplateSummary = components["schemas"]["TemplateSummary"];
 export type Template = components["schemas"]["Template"];
 type TemplateTranslation = components["schemas"]["TemplateTranslation"];
+export type VulnatrixNote = components["schemas"]["VulnatrixNote"];
+export type VulnatrixPreview = components["schemas"]["VulnatrixPreview"];
+export type VulnatrixItem = components["schemas"]["VulnatrixItem"];
+export type VulnatrixImportRequest = components["schemas"]["VulnatrixImportRequest"];
 export type FindingStatus = components["schemas"]["FindingStatus"];
 export type FindingStatusRequest = components["schemas"]["FindingStatusRequest"];
 export type FindingComment = components["schemas"]["Comment"];
@@ -97,19 +102,45 @@ export function responseDoc(value: { readonly type: MarkdownNode["type"] }): Mar
   return value;
 }
 
+/** An object with a CWE as openapi-fetch types it (see responseArray). */
+interface ResponseCWE {
+  readonly cwe?: Omit<CWE, "warnings"> & { readonly warnings: ResponseList<CWE["warnings"][number]> };
+}
+
+/** Restores the array type of a CWE's warnings; only the static type changes. */
+export function plainCWE<T extends ResponseCWE>(
+  value: T,
+): Omit<T, "cwe"> & (T extends { readonly cwe: object } ? { readonly cwe: CWE } : { readonly cwe?: CWE }) {
+  return value as unknown as ReturnType<typeof plainCWE<T>>;
+}
+
+/** The Vulnatrix origin of a template or a finding as openapi-fetch types it. */
+interface ResponseOrigin<T extends { readonly note: VulnatrixNote }> {
+  readonly vulnatrix?: Omit<T, "note"> & {
+    readonly note: Omit<VulnatrixNote, "cwe_related"> & { readonly cwe_related: ResponseList<number> };
+  };
+}
+
+/** Restores the array type in an origin; only the static type changes. */
+function plainOrigin<T extends { readonly note: VulnatrixNote }>(value: ResponseOrigin<T>): { readonly vulnatrix?: T } {
+  return value.vulnatrix === undefined ? {} : { vulnatrix: value.vulnatrix as unknown as T };
+}
+
 type DocsKey = keyof Finding["docs"];
 
 /** Restores the array and tree types of a finding response. */
 export function responseFinding(
-  value: Omit<Finding, "assets" | "docs" | "editors"> & {
+  value: Omit<Finding, "assets" | "docs" | "editors" | "cwe" | "vulnatrix"> & ResponseCWE & ResponseOrigin<NonNullable<Finding["vulnatrix"]>> & {
     readonly assets: { readonly [index: number]: FindingAsset; readonly length: number };
     readonly docs: Readonly<Record<DocsKey, { readonly type: MarkdownNode["type"] }>>;
     readonly editors: { readonly [index: number]: UserRef; readonly length: number };
   },
 ): Finding {
   const { docs } = value;
+  const { vulnatrix, ...rest } = value;
   return {
-    ...value,
+    ...plainCWE(rest),
+    ...plainOrigin<NonNullable<Finding["vulnatrix"]>>(vulnatrix === undefined ? {} : { vulnatrix }),
     assets: responseArray(value.assets),
     editors: responseArray(value.editors),
     docs: {
@@ -138,18 +169,27 @@ interface ResponseList<T> {
 
 /** Restores the array and tree types of a library template response. */
 export function responseTemplate(
-  value: Omit<Template, "locales" | "translations"> & {
+  value: Omit<Template, "locales" | "translations" | "cwe" | "vulnatrix"> & ResponseCWE & ResponseOrigin<NonNullable<Template["vulnatrix"]>> & {
     readonly locales: ResponseList<string>;
     readonly translations: ResponseList<
       Omit<TemplateTranslation, "docs"> & { readonly docs: Readonly<Record<DocsKey, { readonly type: MarkdownNode["type"] }>> }
     >;
   },
 ): Template {
+  const { vulnatrix, ...rest } = value;
   return {
-    ...value,
+    ...plainCWE(rest),
+    ...plainOrigin<NonNullable<Template["vulnatrix"]>>(vulnatrix === undefined ? {} : { vulnatrix }),
     locales: responseArray(value.locales),
     translations: responseArray(value.translations).map((tr) => ({ ...tr, docs: responseDocs(tr.docs) })),
   };
+}
+
+/** Restores the array types of a Vulnatrix preview; only the static type changes. */
+export function responseVulnatrixPreview(
+  value: Omit<VulnatrixPreview, "items"> & { readonly items: ResponseList<{ readonly id: string }> },
+): VulnatrixPreview {
+  return value as unknown as VulnatrixPreview;
 }
 
 export const api = createClient<paths>({

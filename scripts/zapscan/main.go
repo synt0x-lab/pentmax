@@ -29,6 +29,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -137,7 +138,8 @@ func run(ctx context.Context, bin string, port int, out string, minutes int, see
 		return false, nil
 	}
 
-	// Docker Desktop forwards host.docker.internal to the host's loopback.
+	// Docker Desktop forwards host.docker.internal to the host's loopback;
+	// networkArgs does the same for the Docker Engine on Linux.
 	target := fmt.Sprintf("http://host.docker.internal:%d", port)
 	for _, s := range []struct{ spec, name, server string }{
 		{"api/internal.openapi.yaml", "internal.yaml", target + "/api/internal"},
@@ -193,8 +195,19 @@ type scan struct {
 	token string
 }
 
+// networkArgs lets the scanner reach the server, which listens on the host's
+// loopback only. The Docker Engine on Linux has no forwarding for that, so the
+// container shares the host's network there; the server stays on loopback.
+func networkArgs(goos string) []string {
+	if goos != "linux" {
+		return nil
+	}
+	return []string{"--network", "host", "--add-host", "host.docker.internal:127.0.0.1"}
+}
+
 func (s scan) run(ctx context.Context, out string) error {
-	args := []string{"run", "--rm", "-v", out + ":/zap/wrk:rw", image}
+	args := append([]string{"run", "--rm"}, networkArgs(runtime.GOOS)...)
+	args = append(args, "-v", out+":/zap/wrk:rw", image)
 	args = append(args, s.args...)
 	args = append(args, "-J", s.name+".json", "-r", s.name+".html", "-I")
 	if s.token != "" {

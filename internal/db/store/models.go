@@ -730,6 +730,10 @@ type Finding struct {
 	Version            uint32
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	Cwe                sql.NullInt32
+	VulnatrixID        string
+	VulnatrixVersion   string
+	VulnatrixNote      []byte
 }
 
 type FindingAsset struct {
@@ -775,18 +779,26 @@ type FindingRemediationEvent struct {
 }
 
 type FindingTemplate struct {
-	ID             id.ID
-	SourceLocale   string
-	Severity       string
-	CvssVector     string
-	CvssTenths     sql.NullInt16
-	SeveritySource string
-	SeverityReason string
-	CreatedBy      id.ID
-	UpdatedBy      id.ID
-	Version        uint32
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID                id.ID
+	SourceLocale      string
+	Severity          string
+	CvssVector        string
+	CvssTenths        sql.NullInt16
+	SeveritySource    string
+	SeverityReason    string
+	CreatedBy         id.ID
+	UpdatedBy         id.ID
+	Version           uint32
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	Cwe               sql.NullInt32
+	VulnatrixID       sql.NullString
+	VulnatrixVersion  string
+	VulnatrixNote     []byte
+	VulnatrixHash     []byte
+	RetiredSince      string
+	RetiredReason     string
+	RetiredReplacedBy string
 }
 
 type FindingTemplateTranslation struct {
@@ -801,6 +813,7 @@ type FindingTemplateTranslation struct {
 	DocsVersion    uint16
 	UpdatedBy      id.ID
 	UpdatedAt      time.Time
+	SourceChanged  bool
 }
 
 type Instance struct {
@@ -994,6 +1007,7 @@ type ReportVersion struct {
 	Approved                bool
 	Version                 uint32
 	CreatedAt               time.Time
+	IncludeCwe              bool
 }
 
 type ReportVersionFinding struct {

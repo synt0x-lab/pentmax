@@ -39,6 +39,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/reports"
 	"github.com/synt0x-lab/pentmax/internal/retest"
 	"github.com/synt0x-lab/pentmax/internal/roe"
+	"github.com/synt0x-lab/pentmax/internal/sarif"
 	"github.com/synt0x-lab/pentmax/internal/scope"
 	"github.com/synt0x-lab/pentmax/internal/search"
 	"github.com/synt0x-lab/pentmax/internal/server"
@@ -460,6 +461,7 @@ func runServe(ctx context.Context, args []string, e env) int {
 		Backup:          backups,
 		Rules:           rules,
 		Findings:        findingAdmin,
+		Sarif:           sarif.New(sarif.ServiceOptions{DB: pool, Audit: auditRec, Version: info.Version}),
 		Library:         libraryAdmin,
 		Settings:        settingsAdmin,
 		Renderer:        rendererCheck,

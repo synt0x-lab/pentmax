@@ -380,11 +380,11 @@ func TestGenerateRenderFinalize(t *testing.T) {
 	}
 
 	// Only final findings: another version with other data.
-	v2 := e.generate(t, e.pete, e.peteSc, report.Options{FinalFindingsOnly: true})
+	v2 := e.generate(t, e.pete, e.peteSc, report.Options{FinalFindingsOnly: true, IncludeCWE: true})
 	e.runJobs(t)
 	v2 = e.get(t, v2.ID)
 	if v2.Number != 2 || v2.Status != reports.StatusReady || v2.Findings == nil || *v2.Findings != 1 || len(v2.Warnings) != 0 ||
-		!v2.Options.FinalFindingsOnly || bytes.Equal(v2.DataSHA256, v1.DataSHA256) {
+		!v2.Options.FinalFindingsOnly || !v2.Options.IncludeCWE || v1.Options.IncludeCWE || bytes.Equal(v2.DataSHA256, v1.DataSHA256) {
 		t.Errorf("final findings only = %+v", v2)
 	}
 

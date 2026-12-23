@@ -90,3 +90,18 @@ func TestMarkdown(t *testing.T) {
 		}
 	}
 }
+
+func TestVisible(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"plain":                        "plain",
+		"tab\tand\nnewline":            "tab\tand\nnewline",
+		"bell\a esc\x1b":               "bell[U+0007] esc[U+001B]",
+		"rlo\u202e lrm\u200e c1\u0085": "rlo[U+202E] lrm[U+200E] c1[U+0085]",
+		"emoji 👩\u200d💻 zwj kept":      "emoji 👩\u200d💻 zwj kept",
+	} {
+		if got := Visible(in); got != want {
+			t.Errorf("Visible(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

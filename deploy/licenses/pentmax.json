@@ -33,6 +33,17 @@
         { "name": "NOTICE.md", "path": "../../internal/checklist/builtin/NOTICE.md", "sha256": "c342730851c45368d049528e52b59656ffc1956f2e4d9b07fbbc4f913214b1fc" },
         { "name": "LICENSE-CC-BY-SA-4.0.txt", "path": "../../internal/checklist/builtin/LICENSE-CC-BY-SA-4.0.txt", "sha256": "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5" }
       ]
+    },
+    {
+      "kind": "content",
+      "name": "MITRE CWE List (IDs, names, statuses and mapping usages)",
+      "version": "5.0",
+      "license": "LicenseRef-MITRE-CWE",
+      "source": "https://cwe.mitre.org/data/xml/cwec_v5.0.xml.zip (SHA-256 in internal/cwe/cwe.json)",
+      "reason": "An extract of the CWE List is embedded in the binary for the CWE of findings; MITRE's Terms of Use ask for its copyright designation and license in copies.",
+      "files": [
+        { "name": "LICENSE.CWE", "path": "../../internal/cwe/LICENSE.CWE", "sha256": "2089158e6296709edf035acca0d961164634c61b605c6779a2163f7943232e97" }
+      ]
     }
   ]
 }

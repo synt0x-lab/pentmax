@@ -63,11 +63,14 @@ The screenshots show made-up demo data.
   - Testing windows and emergency contacts.
   - Warnings before a step when something is missing.
 - **Findings**
-  - Markdown text with CVSS 4.0 and 3.1 scoring.
+  - Markdown text with CVSS 4.0 and 3.1 scoring and an optional CWE.
   - Encrypted evidence and affected assets.
   - Optional review and approval.
-  - A reusable finding library with per-language translations.
+  - A reusable finding library with per-language translations, which can
+    import the finding texts of
+    [Vulnatrix](https://github.com/synt0x-lab/vulnatrix).
   - Imports from Nessus, Burp Suite and Nmap.
+  - Export as SARIF 2.1.0, tried with DefectDojo.
   - OWASP WSTG, ASVS 5.0 and MASVS checklists.
 - **Reports**
   - PDF (Typst) and DOCX (Pandoc), rendered in an isolated container from
@@ -128,6 +131,8 @@ Building the images from source works too (`task compose:up`, below).
 - [Report templates](docs/reporting/templates.md) and the
   [report data](docs/reporting/report-data.md) they receive — for template
   authors
+- [Importing from Vulnatrix](docs/vulnatrix.md)
+- [Exporting findings as SARIF](docs/sarif.md)
 - [API contracts](api/README.md) — the OpenAPI specifications
 - [Changelog](CHANGELOG.md)
 
@@ -141,7 +146,7 @@ Building the images from source works too (`task compose:up`, below).
 | `web/` | React + TypeScript SPA, embedded into the binary |
 | `deploy/` | Compose stack (`dev`, `prod`), Caddy build and config, example configuration, MySQL bootstrap ([deploy/README.md](deploy/README.md)) |
 | `Dockerfile` | Application image (distroless, non-root) |
-| `docs/` | Threat model, hardening guide, report template guide |
+| `docs/` | Threat model, hardening guide, report template guide, Vulnatrix import, SARIF export |
 | `.github/` | CI workflow, shared setup action, Dependabot |
 | `.opengrep/rules/` | Project SAST rules with test cases |
 | `tools/` | Pinned Go developer tools (`go tool -modfile=tools/go.mod …`) |

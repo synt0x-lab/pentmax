@@ -52,6 +52,8 @@ Commands:
   findings create <engagement> [finding flags]  create a draft finding        (write token)
   findings update <engagement> <finding> -version N [finding flags]
                                                 change a draft finding        (write token)
+  findings export <engagement> [-drafts] [-output FILE]
+                                                export the final findings as SARIF 2.1.0
   evidence list <engagement> <finding>          list the evidence of a finding
   evidence upload <engagement> <finding> <file>...
                                                 upload files as evidence      (write token)
@@ -60,10 +62,13 @@ Commands:
 Finding flags (a value @path reads the file):
   -from FILE           a FindingInput JSON object ("-" for standard input);
                        the flags below override its fields
-  -title, -severity, -cvss, -severity-reason,
+  -title, -severity, -cvss, -severity-reason, -cwe,
   -description, -impact, -recommendation, -references
   -acknowledge CODE    acknowledge a scope warning (repeatable), with -reason
   -reason TEXT         why the warnings are acknowledged
+
+findings export writes to standard output, or to FILE (readable by you
+only); -drafts adds findings that are not final. The file holds client data.
 
 findings update starts from the finding as it is and changes only what
 the flags and -from name; -version must be the version you looked at
@@ -90,6 +95,8 @@ type cli struct {
 	json   bool
 	// finding holds the prepared flags of findings create and update.
 	finding *findingFlags
+	// export holds the flags of findings export.
+	export *exportFlags
 }
 
 type command struct {
@@ -107,6 +114,7 @@ var commands = map[string]command{
 	"scope list":       {args: []string{"engagement"}, run: listScope},
 	"findings list":    {args: []string{"engagement"}, run: listFindings},
 	"findings get":     {args: []string{"engagement", "finding"}, run: getFinding},
+	"findings export":  {args: []string{"engagement"}, flags: newExportFlags, run: exportFindings},
 	"evidence list":    {args: []string{"engagement", "finding"}, run: listEvidence},
 	"evidence upload":  {args: []string{"engagement", "finding", "file"}, variadic: true, run: uploadEvidence},
 	// findings create and update are added in init (they share flags).

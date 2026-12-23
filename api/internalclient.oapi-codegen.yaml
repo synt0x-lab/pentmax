@@ -17,6 +17,7 @@ output-options:
     - getEngagement
     - listScopeItems
     - listFindings
+    - exportFindingsSarif
     - getFinding
     - createFinding
     - updateFinding

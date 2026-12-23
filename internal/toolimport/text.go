@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/synt0x-lab/pentmax/internal/markdown"
 	"github.com/synt0x-lab/pentmax/internal/validate"
 )
 
@@ -50,67 +51,6 @@ func truncate(s string, maxLen int) string {
 	return strings.TrimRightFunc(string(r[:maxLen-1]), unicode.IsSpace) + "…"
 }
 
-// escapeInline escapes the characters with a meaning in Markdown text, so
-// tool text is shown as it is: no emphasis, links, HTML, tables or
-// entities it did not mean. An ampersand that would start an entity is
-// written as one ("&amp;"): the Markdown parser resolves entities even
-// after a backslash.
-func escapeInline(s string) string {
-	var b strings.Builder
-	for i, r := range s {
-		switch {
-		case r == '&' && entityAt(s[i+1:]):
-			b.WriteString("&amp;")
-			continue
-		case strings.ContainsRune("\\`*_[]<>!|~{}", r):
-			b.WriteByte('\\')
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
-// entityAt reports whether s (after an ampersand) reads as an entity or a
-// character reference: a name or number followed by a semicolon.
-func entityAt(s string) bool {
-	for i, r := range s {
-		switch {
-		case r == ';':
-			return i > 0
-		case r == '#' && i == 0,
-			r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			if i > 32 {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return false
-}
-
-// escapeLineStart escapes what makes a line a block of its own: headings,
-// lists, quotes, setext underlines, thematic breaks and indented code.
-func escapeLineStart(line string) string {
-	line = strings.TrimLeft(line, " \t")
-	if line == "" {
-		return line
-	}
-	switch line[0] {
-	case '#', '+', '-', '=', '>':
-		return "\\" + line
-	}
-	// "12." or "12)" starts an ordered list.
-	i := 0
-	for i < len(line) && i < 9 && line[i] >= '0' && line[i] <= '9' {
-		i++
-	}
-	if i > 0 && i < len(line) && (line[i] == '.' || line[i] == ')') {
-		return line[:i] + "\\" + line[i:]
-	}
-	return line
-}
-
 // plainText turns plain tool text (Nessus) into Markdown that shows it as
 // written: paragraphs stay paragraphs, line breaks stay line breaks, and
 // lines that start with "- " or "* " become list items.
@@ -134,14 +74,14 @@ func plainText(s string) string {
 					out = nil
 				}
 				inList = true
-				out = append(out, "- "+escapeLineStart(escapeInline(rest)))
+				out = append(out, "- "+markdown.EscapeLineStart(markdown.EscapeInline(rest)))
 				continue
 			}
 			if inList {
 				paras = append(paras, strings.Join(out, "\n"))
 				out, inList = nil, false
 			}
-			out = append(out, escapeLineStart(escapeInline(line)))
+			out = append(out, markdown.EscapeLineStart(markdown.EscapeInline(line)))
 		}
 		if len(out) == 0 {
 			continue
@@ -235,7 +175,7 @@ func webLink(label, target string) string {
 		return label
 	}
 	if strings.TrimSpace(label) == "" {
-		label = escapeInline(target)
+		label = markdown.EscapeInline(target)
 	}
 	return "[" + label + "](<" + target + ">)"
 }
@@ -489,9 +429,9 @@ func (w *mdWriter) text(raw string) {
 			s.b.WriteByte(' ')
 		}
 		s.space = false
-		word := escapeInline(f)
+		word := markdown.EscapeInline(f)
 		if s.b.Len() == 0 || endsWithLineStart(s.b.String()) {
-			word = escapeLineStart(word)
+			word = markdown.EscapeLineStart(word)
 		}
 		s.b.WriteString(word)
 	}

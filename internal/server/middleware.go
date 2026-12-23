@@ -79,11 +79,16 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 }
 
 // withMaxBody caps request bodies. File uploads are capped by their handler
-// with uploads.max_bytes instead.
+// with uploads.max_bytes instead, and the routes that take the files of a
+// Vulnatrix release have a fixed limit of their own.
 func withMaxBody(limit int64) middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !isRawUpload(r) {
+			switch {
+			case isRawUpload(r):
+			case isVulnatrixUpload(r):
+				r.Body = http.MaxBytesReader(w, r.Body, max(limit, maxVulnatrixBody))
+			default:
 				r.Body = http.MaxBytesReader(w, r.Body, limit)
 			}
 			next.ServeHTTP(w, r)

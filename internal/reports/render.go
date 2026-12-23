@@ -298,7 +298,7 @@ func (s *Service) snapshot(ctx context.Context, sc policy.InternalScope, v store
 		}
 		return s.builder.RetestSnapshot(ctx, sc, v.EngagementID, v.RetestID.ID, v.OriginalReportVersionID.ID, v.GeneratedAt)
 	}
-	opts := report.Options{IncludeAuthorizations: v.IncludeAuthorizations, FinalFindingsOnly: v.FinalFindingsOnly}
+	opts := report.Options{IncludeAuthorizations: v.IncludeAuthorizations, FinalFindingsOnly: v.FinalFindingsOnly, IncludeCWE: v.IncludeCwe}
 	return s.builder.Snapshot(ctx, sc, v.EngagementID, v.GeneratedAt, opts)
 }
 

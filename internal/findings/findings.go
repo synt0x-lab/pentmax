@@ -19,6 +19,7 @@ import (
 
 	"github.com/synt0x-lab/pentmax/internal/audit"
 	"github.com/synt0x-lab/pentmax/internal/cvss"
+	"github.com/synt0x-lab/pentmax/internal/cwe"
 	"github.com/synt0x-lab/pentmax/internal/db/store"
 	"github.com/synt0x-lab/pentmax/internal/id"
 	"github.com/synt0x-lab/pentmax/internal/lifecycle"
@@ -153,7 +154,10 @@ type Input struct {
 	CVSS string
 	// SeverityReason justifies a severity that differs from the CVSS
 	// rating; it must be empty otherwise.
-	SeverityReason                                  string
+	SeverityReason string
+	// CWE is the number of the finding's CWE: 0 is none, nil keeps the
+	// stored one (none for a new finding). See SettleCWE.
+	CWE                                             *int
 	Description, Impact, Recommendation, References string
 	Assets                                          []AssetInput
 	// Acknowledge must list exactly the scope warnings the change raises.
@@ -201,7 +205,9 @@ type Summary struct {
 	Source Source
 	// CVSS is the scored vector, nil without one. Its score is the one
 	// stored when the finding was saved.
-	CVSS       *cvss.Score
+	CVSS *cvss.Score
+	// CWE is the weakness the finding is an instance of, nil without one.
+	CWE        *cwe.Entry
 	AssetCount int
 	// TranslationNeeded: the finding was copied from a template without a
 	// translation in the engagement's locale, and nobody has marked it
@@ -251,6 +257,9 @@ type Finding struct {
 	// ImportKey names the tool issue the finding was imported from
 	// ("nessus:19506"); empty for a finding that was not.
 	ImportKey string
+	// Vulnatrix is set for a finding created from a template that was
+	// imported from Vulnatrix. Internal: no report and no portal shows it.
+	Vulnatrix *Origin
 }
 
 // Stamp records who did something and when.
@@ -318,7 +327,7 @@ func (s *Service) List(ctx context.Context, sc policy.InternalScope, eid id.ID) 
 			return nil, err
 		}
 		out = append(out, Summary{
-			ID: r.ID, Title: r.Title, Severity: Severity(r.Severity), Source: Source(r.SeveritySource), CVSS: score,
+			ID: r.ID, Title: r.Title, Severity: Severity(r.Severity), Source: Source(r.SeveritySource), CVSS: score, CWE: StoredCWE(r.Cwe),
 			AssetCount: int(r.AssetCount), TranslationNeeded: r.TranslationNeeded,
 			Status: Status(r.Status), Approved: r.Approved, RemediationStatus: r.RemediationStatus, CommentCount: int(r.CommentCount),
 			Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -391,7 +400,7 @@ func get(ctx context.Context, q *store.Queries, sc policy.InternalScope, eid, fi
 	}
 	f := Finding{
 		Summary: Summary{
-			ID: r.ID, Title: r.Title, Severity: Severity(r.Severity), Source: Source(r.SeveritySource), CVSS: score,
+			ID: r.ID, Title: r.Title, Severity: Severity(r.Severity), Source: Source(r.SeveritySource), CVSS: score, CWE: StoredCWE(r.Cwe),
 			TranslationNeeded: r.TranslationNeeded, Status: Status(r.Status), Approved: r.Approved, RemediationStatus: r.RemediationStatus,
 			Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		},
@@ -401,6 +410,9 @@ func get(ctx context.Context, q *store.Queries, sc policy.InternalScope, eid, fi
 		Submitted: stampOf(r.SubmittedBy, r.SubmitterName, r.SubmittedAt),
 		Finalized: stampOf(r.FinalizedBy, r.FinalizerName, r.FinalizedAt),
 		ImportKey: r.ImportKey,
+	}
+	if f.Vulnatrix, err = StoredOrigin(r.VulnatrixID, r.VulnatrixVersion, r.VulnatrixNote); err != nil {
+		return Finding{}, err
 	}
 	editors, err := q.ListFindingEditors(ctx, store.ListFindingEditorsParams{
 		FindingID: fid, EngagementID: eid, ScopeAll: sc.SQLAll(), ScopeUserID: sc.UserID,
@@ -468,6 +480,10 @@ func (s *Service) Create(ctx context.Context, sc policy.InternalScope, a audit.A
 	if v.translationNeeded != nil && *v.translationNeeded {
 		return Finding{}, fieldErr("translation_needed", ReasonNotApplicable)
 	}
+	weakness, err := SettleCWE(v.cwe, sql.NullInt32{})
+	if err != nil {
+		return Finding{}, err
+	}
 	fid, err := id.New()
 	if err != nil {
 		return Finding{}, err
@@ -490,7 +506,7 @@ func (s *Service) Create(ctx context.Context, sc policy.InternalScope, a audit.A
 		if err := q.CreateFinding(ctx, store.CreateFindingParams{
 			ID: fid, EngagementID: eid, Title: v.title, Severity: string(v.severity),
 			CvssVector: vector, CvssTenths: tenths, SeveritySource: string(v.source), SeverityReason: v.severityReason,
-			Description: v.description, Impact: v.impact, Recommendation: v.recommendation, Refs: v.references,
+			Cwe: weakness, Description: v.description, Impact: v.impact, Recommendation: v.recommendation, Refs: v.references,
 			Docs: v.docs, DocsVersion: markdown.Version, CreatedBy: a.UserID, UpdatedBy: a.UserID,
 		}); err != nil {
 			return fmt.Errorf("creating finding: %w", err)
@@ -539,6 +555,10 @@ func (s *Service) Update(ctx context.Context, sc policy.InternalScope, a audit.A
 			}
 			translationNeeded = *v.translationNeeded
 		}
+		weakness, err := SettleCWE(v.cwe, before.Cwe)
+		if err != nil {
+			return err
+		}
 		// Evidence is deleted under the engagement lock too, so the
 		// references stay valid until the commit.
 		have, err := q.ListEvidenceNumbers(ctx, store.ListEvidenceNumbersParams{FindingID: fid, EngagementID: eid})
@@ -560,7 +580,7 @@ func (s *Service) Update(ctx context.Context, sc policy.InternalScope, a audit.A
 		if err := q.UpdateFinding(ctx, store.UpdateFindingParams{
 			Title: v.title, Severity: string(v.severity),
 			CvssVector: vector, CvssTenths: tenths, SeveritySource: string(v.source), SeverityReason: v.severityReason,
-			TranslationNeeded: translationNeeded, Description: v.description, Impact: v.impact,
+			Cwe: weakness, TranslationNeeded: translationNeeded, Description: v.description, Impact: v.impact,
 			Recommendation: v.recommendation, Refs: v.references, Docs: v.docs, DocsVersion: markdown.Version,
 			UpdatedBy: a.UserID, ID: fid, EngagementID: eid,
 		}); err != nil {
@@ -572,7 +592,7 @@ func (s *Service) Update(ctx context.Context, sc policy.InternalScope, a audit.A
 		if err := writeAssets(ctx, q, eid, fid, v.assets, ack); err != nil {
 			return err
 		}
-		fields := changed(before, v, translationNeeded, stored)
+		fields := changed(before, v, weakness, translationNeeded, stored)
 		// Saving without a change, or only marking the text translated, does
 		// not make the user an author of the content.
 		if len(fields) > 0 && !slices.Equal(fields, []string{"translation_needed"}) {
@@ -770,10 +790,13 @@ func scopeEntries(ctx context.Context, q *store.Queries, sc policy.InternalScope
 }
 
 // changed names the fields an update changes, never their values.
-func changed(before store.LockFindingRow, v normalized, translationNeeded bool, stored []store.ListFindingAssetsRow) []string {
+func changed(before store.LockFindingRow, v normalized, weakness sql.NullInt32, translationNeeded bool, stored []store.ListFindingAssetsRow) []string {
 	var out []string
 	if before.TranslationNeeded != translationNeeded {
 		out = append(out, "translation_needed")
+	}
+	if before.Cwe != weakness {
+		out = append(out, "cwe")
 	}
 	vector, _ := cvssColumns(v.cvss)
 	for _, f := range []struct {

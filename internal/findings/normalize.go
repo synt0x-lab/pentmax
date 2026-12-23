@@ -26,6 +26,8 @@ type normalized struct {
 	cvss           *cvss.Score
 	source         Source
 	severityReason string
+	// cwe is Input.CWE, not checked yet: SettleCWE needs the stored one.
+	cwe *int
 
 	description, impact, recommendation, references string
 	docs                                            json.RawMessage
@@ -97,7 +99,7 @@ func normalize(ctx context.Context, user id.ID, in Input) (normalized, error) {
 	if !ok {
 		return v, fieldErr("reason", ReasonInvalid)
 	}
-	v.reason, v.acknowledge, v.translationNeeded = reason, in.Acknowledge, in.TranslationNeeded
+	v.reason, v.acknowledge, v.translationNeeded, v.cwe = reason, in.Acknowledge, in.TranslationNeeded, in.CWE
 	if err := v.render(ctx, user); err != nil {
 		return v, err
 	}

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/imaging"
 	"github.com/synt0x-lab/pentmax/internal/markdown"
 	"github.com/synt0x-lab/pentmax/internal/policy"
+	"github.com/synt0x-lab/pentmax/internal/validate"
 )
 
 // RetestData is the root of data.json for a retest report (KindRetest): the results of one completed retest round, with the findings
@@ -180,7 +180,7 @@ func readRetest(ctx context.Context, q *store.Queries, sc policy.InternalScope, 
 	if err := readResults(ctx, q, sc, eid, rid, oid, &d, s); err != nil {
 		return nil, err
 	}
-	makeVisible(reflect.ValueOf(&d))
+	validate.MakeVisible(&d)
 	s.Retest = &d
 	return s, nil
 }

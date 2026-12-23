@@ -71,6 +71,8 @@ const (
 	codeTooManyVaultEntries = "too_many_vault_entries"
 	codeVaultShredded       = "vault_shredded"
 	codeTeamEntry           = "team_entry"
+	// SARIF export.
+	codeExportTooLarge = "export_too_large"
 	// Optimistic concurrency.
 	codeVersionMismatch      = "version_mismatch"
 	codePreconditionRequired = "precondition_required"
@@ -112,13 +114,14 @@ type problem struct {
 	Diagnostics string `json:"diagnostics,omitempty"`
 }
 
-// problemRow is an invalid line of an import.
-// problemField is an invalid answer of a questionnaire.
+// problemField is an invalid answer of a questionnaire, or a finding or place of
+// a Vulnatrix release.
 type problemField struct {
 	Field  string `json:"field"`
 	Reason string `json:"reason"`
 }
 
+// problemRow is an invalid line of an import.
 type problemRow struct {
 	Row    int    `json:"row"`
 	Field  string `json:"field"`

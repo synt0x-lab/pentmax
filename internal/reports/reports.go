@@ -503,7 +503,7 @@ func versionOf(r store.GetReportVersionRow) Version {
 		ID: r.ID, Number: int(r.Number), Kind: r.Kind,
 		Template:    TemplateRef{VersionID: r.TemplateVersionID, Name: r.TemplateName, Number: int(r.TemplateVersionNumber)},
 		Locale:      r.Locale,
-		Options:     report.Options{IncludeAuthorizations: r.IncludeAuthorizations, FinalFindingsOnly: r.FinalFindingsOnly},
+		Options:     report.Options{IncludeAuthorizations: r.IncludeAuthorizations, FinalFindingsOnly: r.FinalFindingsOnly, IncludeCWE: r.IncludeCwe},
 		GeneratedAt: r.GeneratedAt.UTC(), RequestedBy: Ref{ID: r.RequestedBy, Name: r.RequestedByName},
 		Status: r.Status, ErrorCode: r.ErrorCode, Diagnostics: r.Diagnostics,
 		PDFSHA256: r.PdfSha256, PDFSize: r.PdfSize.Int64, DataSHA256: r.DataSha256,
@@ -638,7 +638,8 @@ func (s *Service) Generate(ctx context.Context, sc policy.InternalScope, a audit
 		if err := q.CreateReportVersion(ctx, store.CreateReportVersionParams{
 			ID: rid, EngagementID: eid, Number: number, Kind: kind, RetestID: retestID, OriginalReportVersionID: originalID,
 			TemplateVersionID: in.TemplateVersionID, Locale: e.ReportLocale,
-			IncludeAuthorizations: in.Options.IncludeAuthorizations, FinalFindingsOnly: in.Options.FinalFindingsOnly, Docx: in.DOCX,
+			IncludeAuthorizations: in.Options.IncludeAuthorizations, FinalFindingsOnly: in.Options.FinalFindingsOnly,
+			IncludeCwe: in.Options.IncludeCWE, Docx: in.DOCX,
 			GeneratedAt: at, RequestedBy: a.UserID, JobID: jid,
 		}); err != nil {
 			return fmt.Errorf("creating report version: %w", err)
@@ -647,7 +648,8 @@ func (s *Service) Generate(ctx context.Context, sc policy.InternalScope, a audit
 			"report_version_id": rid.String(), "number": strconv.FormatUint(uint64(number), 10), "kind": kind,
 			"template_version_id": in.TemplateVersionID.String(), "locale": e.ReportLocale,
 			"include_authorizations": strconv.FormatBool(in.Options.IncludeAuthorizations),
-			"final_findings_only":    strconv.FormatBool(in.Options.FinalFindingsOnly), "docx": strconv.FormatBool(in.DOCX),
+			"final_findings_only":    strconv.FormatBool(in.Options.FinalFindingsOnly),
+			"include_cwe":            strconv.FormatBool(in.Options.IncludeCWE), "docx": strconv.FormatBool(in.DOCX),
 			"job_id": jid.String(),
 		}
 		if in.Retest != nil {

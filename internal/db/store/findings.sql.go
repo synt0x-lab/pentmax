@@ -107,9 +107,10 @@ func (q *Queries) CountFindingPublications(ctx context.Context, arg CountFinding
 
 const createFinding = `-- name: CreateFinding :exec
 INSERT INTO findings (id, engagement_id, title, severity, cvss_vector, cvss_tenths, severity_source, severity_reason,
-                      template_id, template_version, template_locale, translation_needed, import_key,
+                      cwe, template_id, template_version, template_locale, translation_needed, import_key,
+                      vulnatrix_id, vulnatrix_version, vulnatrix_note,
                       description, impact, recommendation, refs, docs, docs_version, created_by, updated_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateFindingParams struct {
@@ -121,11 +122,15 @@ type CreateFindingParams struct {
 	CvssTenths        sql.NullInt16
 	SeveritySource    string
 	SeverityReason    string
+	Cwe               sql.NullInt32
 	TemplateID        id.NullID
 	TemplateVersion   sql.NullInt32
 	TemplateLocale    string
 	TranslationNeeded bool
 	ImportKey         string
+	VulnatrixID       string
+	VulnatrixVersion  string
+	VulnatrixNote     []byte
 	Description       string
 	Impact            string
 	Recommendation    string
@@ -147,11 +152,15 @@ func (q *Queries) CreateFinding(ctx context.Context, arg CreateFindingParams) er
 		arg.CvssTenths,
 		arg.SeveritySource,
 		arg.SeverityReason,
+		arg.Cwe,
 		arg.TemplateID,
 		arg.TemplateVersion,
 		arg.TemplateLocale,
 		arg.TranslationNeeded,
 		arg.ImportKey,
+		arg.VulnatrixID,
+		arg.VulnatrixVersion,
+		arg.VulnatrixNote,
 		arg.Description,
 		arg.Impact,
 		arg.Recommendation,
@@ -277,8 +286,9 @@ func (q *Queries) DeleteFindingComment(ctx context.Context, arg DeleteFindingCom
 }
 
 const getFinding = `-- name: GetFinding :one
-SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.severity_source, f.severity_reason,
+SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.severity_source, f.severity_reason, f.cwe,
        f.template_id, f.template_version, f.template_locale, f.translation_needed, f.import_key,
+       f.vulnatrix_id, f.vulnatrix_version, f.vulnatrix_note,
        f.status, f.submitted_by, su.display_name AS submitter_name, f.submitted_at,
        f.finalized_by, fu.display_name AS finalizer_name, f.finalized_at, f.approved, f.remediation_status,
        f.description, f.impact, f.recommendation, f.refs,
@@ -310,11 +320,15 @@ type GetFindingRow struct {
 	CvssTenths        sql.NullInt16
 	SeveritySource    string
 	SeverityReason    string
+	Cwe               sql.NullInt32
 	TemplateID        id.NullID
 	TemplateVersion   sql.NullInt32
 	TemplateLocale    string
 	TranslationNeeded bool
 	ImportKey         string
+	VulnatrixID       string
+	VulnatrixVersion  string
+	VulnatrixNote     []byte
 	Status            string
 	SubmittedBy       id.NullID
 	SubmitterName     sql.NullString
@@ -355,11 +369,15 @@ func (q *Queries) GetFinding(ctx context.Context, arg GetFindingParams) (GetFind
 		&i.CvssTenths,
 		&i.SeveritySource,
 		&i.SeverityReason,
+		&i.Cwe,
 		&i.TemplateID,
 		&i.TemplateVersion,
 		&i.TemplateLocale,
 		&i.TranslationNeeded,
 		&i.ImportKey,
+		&i.VulnatrixID,
+		&i.VulnatrixVersion,
+		&i.VulnatrixNote,
 		&i.Status,
 		&i.SubmittedBy,
 		&i.SubmitterName,
@@ -626,7 +644,7 @@ func (q *Queries) ListFindingImportKeys(ctx context.Context, arg ListFindingImpo
 
 const listFindings = `-- name: ListFindings :many
 
-SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.severity_source, f.translation_needed,
+SELECT f.id, f.title, f.severity, f.cvss_vector, f.cvss_tenths, f.severity_source, f.cwe, f.translation_needed,
        f.status, f.approved, f.remediation_status, f.version, f.created_at, f.updated_at,
        (SELECT COUNT(*) FROM finding_assets fa WHERE fa.finding_id = f.id) AS asset_count,
        (SELECT COUNT(*) FROM finding_comments fc WHERE fc.finding_id = f.id) AS comment_count
@@ -653,6 +671,7 @@ type ListFindingsRow struct {
 	CvssVector        string
 	CvssTenths        sql.NullInt16
 	SeveritySource    string
+	Cwe               sql.NullInt32
 	TranslationNeeded bool
 	Status            string
 	Approved          bool
@@ -689,6 +708,7 @@ func (q *Queries) ListFindings(ctx context.Context, arg ListFindingsParams) ([]L
 			&i.CvssVector,
 			&i.CvssTenths,
 			&i.SeveritySource,
+			&i.Cwe,
 			&i.TranslationNeeded,
 			&i.Status,
 			&i.Approved,
@@ -822,7 +842,7 @@ func (q *Queries) ListTemplateCopySources(ctx context.Context, arg ListTemplateC
 }
 
 const lockFinding = `-- name: LockFinding :one
-SELECT id, title, severity, cvss_vector, severity_source, severity_reason, template_locale, translation_needed,
+SELECT id, title, severity, cvss_vector, severity_source, severity_reason, cwe, template_locale, translation_needed,
        status, submitted_by, submitted_at, description, impact, recommendation, refs, version
 FROM findings
 WHERE id = ? AND engagement_id = ?
@@ -841,6 +861,7 @@ type LockFindingRow struct {
 	CvssVector        string
 	SeveritySource    string
 	SeverityReason    string
+	Cwe               sql.NullInt32
 	TemplateLocale    string
 	TranslationNeeded bool
 	Status            string
@@ -864,6 +885,7 @@ func (q *Queries) LockFinding(ctx context.Context, arg LockFindingParams) (LockF
 		&i.CvssVector,
 		&i.SeveritySource,
 		&i.SeverityReason,
+		&i.Cwe,
 		&i.TemplateLocale,
 		&i.TranslationNeeded,
 		&i.Status,
@@ -966,7 +988,7 @@ func (q *Queries) SetFindingStatus(ctx context.Context, arg SetFindingStatusPara
 
 const updateFinding = `-- name: UpdateFinding :exec
 UPDATE findings
-SET title = ?, severity = ?, cvss_vector = ?, cvss_tenths = ?, severity_source = ?, severity_reason = ?,
+SET title = ?, severity = ?, cvss_vector = ?, cvss_tenths = ?, severity_source = ?, severity_reason = ?, cwe = ?,
     translation_needed = ?, description = ?, impact = ?, recommendation = ?, refs = ?,
     docs = ?, docs_version = ?, updated_by = ?, version = version + 1
 WHERE id = ? AND engagement_id = ?
@@ -979,6 +1001,7 @@ type UpdateFindingParams struct {
 	CvssTenths        sql.NullInt16
 	SeveritySource    string
 	SeverityReason    string
+	Cwe               sql.NullInt32
 	TranslationNeeded bool
 	Description       string
 	Impact            string
@@ -1000,6 +1023,7 @@ func (q *Queries) UpdateFinding(ctx context.Context, arg UpdateFindingParams) er
 		arg.CvssTenths,
 		arg.SeveritySource,
 		arg.SeverityReason,
+		arg.Cwe,
 		arg.TranslationNeeded,
 		arg.Description,
 		arg.Impact,

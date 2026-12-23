@@ -1,4 +1,4 @@
-// Finding library: templates with a severity and their
+// Finding library: templates with a severity, a CWE and their
 // text per report locale. Every internal user reads and edits the library;
 // only admins delete templates. Findings copy a template (server side), so
 // editing a template never changes a finding.
@@ -7,8 +7,11 @@ import { useState, type SyntheticEvent } from "react";
 import { ApiError, responseArray } from "../shared/api";
 import { toProblem, type Problem } from "../shared/problem";
 import { cardClass, dangerButton, inputClass, labelClass, primaryButton, secondaryButton } from "../shared/ui";
-import { api, responseTemplate, type Severity, type Template, type TemplateSummary } from "./api/client";
+import { api, plainCWE, responseTemplate, type CWE, type Severity, type Template, type TemplateSummary } from "./api/client";
 import { CVSSBadge, ratingInfo } from "./cvss";
+import { CWECell, CWEField, CWEView, cweLabel, cweRequest } from "./cwe";
+import { VulnatrixImport } from "./vulnatrix";
+import { InternalNote, RetiredBadge, warningRationale } from "./vulnatrixNote";
 import { findingLimits, findingReasonText, SeverityBadge, SeverityFields, severityRequest, useSeverityState } from "./findings";
 import { localeLabel, localeOptions, useReportLocales } from "./locales";
 import { MarkdownField, MarkdownView, isEmptyDoc } from "./markdown";
@@ -29,7 +32,7 @@ async function fetchTemplates(): Promise<readonly TemplateSummary[]> {
   if (data === undefined) {
     throw new ApiError(response.status, requestId(response));
   }
-  return responseArray(data.items).map((t) => ({ ...t, locales: responseArray(t.locales) }));
+  return responseArray(data.items).map((t) => ({ ...plainCWE(t), locales: responseArray(t.locales) }));
 }
 
 async function fetchTemplate(tid: string): Promise<Template> {
@@ -123,7 +126,7 @@ function Locales({ locales, source }: { readonly locales: readonly string[]; rea
 
 const matches = (t: TemplateSummary, filter: string) => {
   const f = filter.trim().toLowerCase();
-  return f === "" || t.title.toLowerCase().includes(f) || t.severity === f || t.locales.includes(f);
+  return f === "" || t.title.toLowerCase().includes(f) || t.severity === f || t.locales.includes(f) || t.vulnatrix_id?.toLowerCase() === f || (t.cwe !== undefined && cweLabel(t.cwe.id).toLowerCase() === f);
 };
 
 /** A filterable table of templates; onOpen names the button of each title. */
@@ -149,6 +152,7 @@ function TemplateTable({
         <tr>
           <th className="py-1 pr-3 font-medium">Severity</th>
           <th className="py-1 pr-3 font-medium">CVSS</th>
+          <th className="py-1 pr-3 font-medium">CWE</th>
           <th className="py-1 pr-3 font-medium">Title</th>
           <th className="py-1 pr-3 font-medium">Languages</th>
           <th className="py-1 font-medium">Updated</th>
@@ -162,6 +166,9 @@ function TemplateTable({
             </td>
             <td className="py-2 pr-3">{t.cvss === undefined ? <span className="text-ink-muted">–</span> : <CVSSBadge score={t.cvss} />}</td>
             <td className="py-2 pr-3">
+              <CWECell cwe={t.cwe} />
+            </td>
+            <td className="py-2 pr-3">
               <button
                 type="button"
                 className="text-left text-accent underline"
@@ -172,6 +179,12 @@ function TemplateTable({
               >
                 {t.title}
               </button>
+              {t.vulnatrix_id !== undefined && (
+                <span className="block text-xs text-ink-muted">
+                  {t.vulnatrix_id}
+                  {t.retired === true && <RetiredBadge />}
+                </span>
+              )}
             </td>
             <td className="py-2 pr-3">
               <Locales locales={t.locales} source={t.source_locale} />
@@ -191,7 +204,7 @@ function FilterInput({ value, onChange }: { readonly value: string; readonly onC
       <input
         type="search"
         className={inputClass}
-        placeholder="Title, severity or language"
+        placeholder="Title, severity, CWE-79, VX-XSS-01 or language"
         value={value}
         onChange={(e) => {
           onChange(e.target.value);
@@ -201,10 +214,80 @@ function FilterInput({ value, onChange }: { readonly value: string; readonly onC
   );
 }
 
+/** The translation the server copies: the report language, else English, else the template's own. */
+export function copiedTranslation(t: Template, reportLocale: string): Template["translations"][number] | undefined {
+  return [reportLocale, "en", t.source_locale].map((l) => t.translations.find((tr) => tr.locale === l)).find((tr) => tr !== undefined);
+}
+
+/** Whether something about the template should be known before it is copied. */
+const needsCopyWarning = (t: Template, reportLocale: string) =>
+  t.vulnatrix?.retired !== undefined || copiedTranslation(t, reportLocale)?.source_changed === true;
+
+/** What to know before copying a template; the user decides, nothing is refused. */
+function CopyWarning({
+  template: t,
+  library,
+  reportLocale,
+  busy,
+  onConfirm,
+  onBack,
+}: {
+  readonly template: Template;
+  readonly library: readonly TemplateSummary[];
+  readonly reportLocale: string;
+  readonly busy: boolean;
+  readonly onConfirm: () => void;
+  readonly onBack: () => void;
+}) {
+  const copied = copiedTranslation(t, reportLocale);
+  const retired = t.vulnatrix?.retired;
+  const successor = retired?.replaced_by;
+  const known = successor === undefined ? undefined : library.find((o) => o.vulnatrix_id === successor);
+  return (
+    <div role="alertdialog" aria-labelledby="copy-warning-title" aria-describedby="copy-warning-text" className="space-y-3">
+      <h4 id="copy-warning-title" className="font-semibold">
+        Check before you use “{t.title}”
+      </h4>
+      <div id="copy-warning-text" className="space-y-2">
+        {retired !== undefined && (
+          <div className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <p>
+              Vulnatrix withdrew this finding in version {retired.since}: {retired.reason}
+            </p>
+            <p>
+              {successor === undefined
+                ? "It names no successor."
+                : known === undefined
+                  ? `Its successor is ${successor}, which is not in the library.`
+                  : `Its successor is ${successor}, in the library as “${known.title}”.`}
+            </p>
+          </div>
+        )}
+        {copied?.source_changed === true && (
+          <p className="rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-900">
+            The {localeLabel(copied.locale)} text would be copied, but the original changed after it was translated. It may be out of date: compare it
+            with the original in the library, or check the text in the new finding.
+          </p>
+        )}
+      </div>
+      <div className="flex gap-3">
+        <button type="button" className={primaryButton} disabled={busy} onClick={onConfirm}>
+          Use it anyway
+        </button>
+        <button type="button" className={secondaryButton} disabled={busy} onClick={onBack}>
+          Choose another template
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Picks a template for a new finding. The copy takes the engagement's report
  * language; without that translation the server copies English (or the
- * template's own language) and flags the finding for translation.
+ * template's own language) and flags the finding for translation. A template
+ * that Vulnatrix withdrew, or whose text to copy is older than its original,
+ * is copied only after a warning.
  */
 export function TemplatePicker({
   reportLocale,
@@ -219,6 +302,48 @@ export function TemplatePicker({
 }) {
   const list = useQuery({ queryKey: keys.list, queryFn: fetchTemplates });
   const [filter, setFilter] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [doubtful, setDoubtful] = useState<Template | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  /** Reads the template as it is now; the list does not say what is marked. */
+  async function pick(tid: string) {
+    setChecking(true);
+    setError(null);
+    try {
+      const t = await fetchTemplate(tid);
+      if (needsCopyWarning(t, reportLocale)) {
+        setDoubtful(t);
+      } else {
+        onPick(t.id, t.title);
+      }
+    } catch (e) {
+      setError(
+        e instanceof ApiError && e.status === 404 ? "The template no longer exists." : "The template could not be checked, so nothing was added. Please try again.",
+      );
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  if (doubtful !== null) {
+    return (
+      <section className={cardClass} aria-label="Add from the library">
+        <CopyWarning
+          template={doubtful}
+          library={list.data ?? []}
+          reportLocale={reportLocale}
+          busy={busy}
+          onConfirm={() => {
+            onPick(doubtful.id, doubtful.title);
+          }}
+          onBack={() => {
+            setDoubtful(null);
+          }}
+        />
+      </section>
+    );
+  }
   return (
     <section className={`${cardClass} space-y-3`} aria-label="Add from the library">
       <p className="text-sm text-ink-muted">
@@ -227,18 +352,23 @@ export function TemplatePicker({
         evidence are added afterwards.
       </p>
       <FilterInput value={filter} onChange={setFilter} />
+      {error !== null && (
+        <p role="alert" className="rounded-md bg-red-50 px-4 py-2 text-sm text-red-800">
+          {error}
+        </p>
+      )}
       {list.isPending ? (
         <p className="text-sm text-ink-muted">Loading the library…</p>
       ) : list.isError ? (
         <p role="alert">The library could not be loaded. Please try again later.</p>
       ) : (
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy || checking}>
           <TemplateTable
             items={list.data}
             filter={filter}
             action="Use template"
             onOpen={(t) => {
-              onPick(t.id, t.title);
+              void pick(t.id);
             }}
           />
         </fieldset>
@@ -252,9 +382,9 @@ export function TemplatePicker({
 
 // The page.
 
-type View = { kind: "list" } | { kind: "create" } | { kind: "show"; id: string };
+type View = { kind: "list" } | { kind: "vulnatrix" } | { kind: "create" } | { kind: "show"; id: string };
 
-export function LibraryPage({ canDelete, openId }: { readonly canDelete: boolean; readonly openId?: string | undefined }) {
+export function LibraryPage({ isAdmin, openId }: { readonly isAdmin: boolean; readonly openId?: string | undefined }) {
   const [view, setView] = useState<View>(openId === undefined ? { kind: "list" } : { kind: "show", id: openId });
   const [message, setMessage] = useState<Message>(null);
   const [filter, setFilter] = useState("");
@@ -267,16 +397,30 @@ export function LibraryPage({ canDelete, openId }: { readonly canDelete: boolean
           Finding library
         </h2>
         {view.kind === "list" && (
-          <button
-            type="button"
-            className={secondaryButton}
-            onClick={() => {
-              setMessage(null);
-              setView({ kind: "create" });
-            }}
-          >
-            New template
-          </button>
+          <div className="flex gap-2">
+            {isAdmin && (
+              <button
+                type="button"
+                className={secondaryButton}
+                onClick={() => {
+                  setMessage(null);
+                  setView({ kind: "vulnatrix" });
+                }}
+              >
+                Import from Vulnatrix
+              </button>
+            )}
+            <button
+              type="button"
+              className={secondaryButton}
+              onClick={() => {
+                setMessage(null);
+                setView({ kind: "create" });
+              }}
+            >
+              New template
+            </button>
+          </div>
         )}
       </div>
       <MessageLine message={message} />
@@ -291,8 +435,19 @@ export function LibraryPage({ canDelete, openId }: { readonly canDelete: boolean
           }}
         />
       )}
+      {view.kind === "vulnatrix" && (
+        <VulnatrixImport
+          onDone={(text) => {
+            setMessage({ ok: true, text });
+            setView({ kind: "list" });
+          }}
+          onCancel={() => {
+            setView({ kind: "list" });
+          }}
+        />
+      )}
       {view.kind === "show" && (
-        <TemplatePanel templateId={view.id} canDelete={canDelete} setView={setView} setMessage={setMessage} />
+        <TemplatePanel templateId={view.id} isAdmin={isAdmin} setView={setView} setMessage={setMessage} />
       )}
       {view.kind === "list" && (
         <>
@@ -362,6 +517,7 @@ function TemplateCreate({ onDone, onCancel }: { readonly onDone: (t: Template) =
   const { locales, fallback } = useReportLocales();
   const [locale, setLocale] = useState(fallback);
   const severity = useSeverityState(undefined, "3.1");
+  const [cwe, setCWE] = useState<CWE | undefined>(undefined);
   const [text, setText] = useState<Text>(emptyText);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -372,7 +528,7 @@ function TemplateCreate({ onDone, onCancel }: { readonly onDone: (t: Template) =
     setBusy(true);
     try {
       const { data, error: problem, response } = await api.POST("/library/templates", {
-        body: { locale, ...severityRequest(severity), ...text },
+        body: { locale, ...severityRequest(severity), ...cweRequest(undefined, cwe), ...text },
       });
       if (data !== undefined) {
         await queryClient.invalidateQueries({ queryKey: keys.list });
@@ -415,6 +571,7 @@ function TemplateCreate({ onDone, onCancel }: { readonly onDone: (t: Template) =
         </select>
       </label>
       <SeverityFields state={severity} />
+      <CWEField value={cwe} onChange={setCWE} />
       <TextFields value={text} onChange={setText} />
       {error !== null && (
         <p role="alert" className="text-sm text-red-800">
@@ -437,12 +594,12 @@ type Mode = { kind: "view" } | { kind: "severity" } | { kind: "translation"; loc
 
 function TemplatePanel({
   templateId,
-  canDelete,
+  isAdmin,
   setView,
   setMessage,
 }: {
   readonly templateId: string;
-  readonly canDelete: boolean;
+  readonly isAdmin: boolean;
   readonly setView: (v: View) => void;
   readonly setMessage: (m: Message) => void;
 }) {
@@ -552,7 +709,7 @@ function TemplatePanel({
                   params: { path: { templateId: t.id }, ...ifMatch(t.version) },
                   body,
                 }),
-              "The severity was saved.",
+              "The severity and the CWE were saved.",
             );
             if (ok) {
               setMode({ kind: "view" });
@@ -563,7 +720,7 @@ function TemplatePanel({
           }}
         />
       ) : (
-        <section className="space-y-1" aria-label="Severity">
+        <section className="space-y-1" aria-label="Severity and CWE">
           {t.cvss !== undefined && (
             <>
               <p className="flex flex-wrap items-center gap-2 text-sm">
@@ -580,6 +737,7 @@ function TemplatePanel({
               )}
             </>
           )}
+          {t.cwe !== undefined && <CWEView cwe={t.cwe} rationale={warningRationale(t.cwe, t.vulnatrix?.note)} />}
           <button
             type="button"
             className={secondaryButton}
@@ -588,7 +746,7 @@ function TemplatePanel({
               setMode({ kind: "severity" });
             }}
           >
-            Edit severity
+            Edit severity and CWE
           </button>
         </section>
       )}
@@ -596,6 +754,19 @@ function TemplatePanel({
         Created by {t.created_by.display_name}, {formatTime(t.created_at)} · updated by {t.updated_by.display_name}, {formatTime(t.updated_at)} ·
         version {t.version}
       </p>
+      {t.vulnatrix !== undefined && (
+        <InternalNote id={t.vulnatrix.id} version={t.vulnatrix.version} note={t.vulnatrix.note} cwe={t.cwe}>
+          {t.vulnatrix.retired !== undefined && (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">
+              Vulnatrix withdrew this finding in version {t.vulnatrix.retired.since}: {t.vulnatrix.retired.reason}
+              {t.vulnatrix.retired.replaced_by !== undefined && ` Use ${t.vulnatrix.retired.replaced_by} instead.`} The template stays.
+            </p>
+          )}
+          {t.vulnatrix.local_edit && (
+            <p>The English text or the CWE was changed here. A later import leaves this template alone unless an administrator chooses to overwrite it.</p>
+          )}
+        </InternalNote>
+      )}
       <section className="space-y-3" aria-label="Translations">
         <div role="tablist" aria-label="Languages" className="flex flex-wrap gap-2">
           {t.translations.map((tr) => (
@@ -612,6 +783,7 @@ function TemplatePanel({
             >
               {localeLabel(tr.locale)}
               {tr.locale === t.source_locale && " · original"}
+              {tr.source_changed && " · original changed"}
             </button>
           ))}
         </div>
@@ -641,6 +813,27 @@ function TemplatePanel({
         ) : (
           current !== undefined && (
             <div className="space-y-3" role="tabpanel" aria-label={localeLabel(current.locale)}>
+              {current.source_changed && (
+                <div className="flex flex-wrap items-center gap-3 rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-900">
+                  <p>An import changed the English text after this translation was written. Compare the two and correct it if needed.</p>
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={busy}
+                    onClick={() => {
+                      void change(
+                        () =>
+                          api.DELETE("/library/templates/{templateId}/translations/{locale}/source-changed", {
+                            params: { path: { templateId: t.id, locale: current.locale }, ...ifMatch(t.version) },
+                          }),
+                        `The ${localeLabel(current.locale)} text is marked as up to date.`,
+                      );
+                    }}
+                  >
+                    It matches the original
+                  </button>
+                </div>
+              )}
               <h4 className="font-semibold">{current.title}</h4>
               {markdownFields.map(
                 (m) =>
@@ -709,7 +902,7 @@ function TemplatePanel({
       </section>
       <div className="flex flex-wrap gap-2">
         {back}
-        {canDelete &&
+        {isAdmin &&
           (mode.kind === "delete" ? (
             <>
               <button
@@ -756,23 +949,25 @@ function SeverityEditor({
 }: {
   readonly template: Template;
   readonly busy: boolean;
-  readonly onSave: (body: { severity?: Severity; cvss?: string; severity_reason?: string }) => Promise<void>;
+  readonly onSave: (body: { severity?: Severity; cvss?: string; severity_reason?: string; cwe?: number }) => Promise<void>;
   readonly onCancel: () => void;
 }) {
   const severity = useSeverityState(template, template.cvss?.version ?? "3.1");
+  const [cwe, setCWE] = useState(template.cwe);
   return (
     <form
       className="space-y-3"
-      aria-label="Template severity"
+      aria-label="Template severity and CWE"
       onSubmit={(e) => {
         e.preventDefault();
-        void onSave(severityRequest(severity));
+        void onSave({ ...severityRequest(severity), ...cweRequest(template.cwe, cwe) });
       }}
     >
       <SeverityFields state={severity} />
+      <CWEField value={cwe} onChange={setCWE} />
       <div className="flex gap-3">
         <button type="submit" className={primaryButton} disabled={busy}>
-          Save severity
+          Save severity and CWE
         </button>
         <button type="button" className={secondaryButton} onClick={onCancel}>
           Cancel

@@ -155,6 +155,16 @@ sql:
             go_type: github.com/synt0x-lab/pentmax/internal/id.ID
           - column: "finding_template_translations.updated_by"
             go_type: github.com/synt0x-lab/pentmax/internal/id.ID
+          # Set for templates imported from Vulnatrix and their copies.
+          - column: "finding_templates.vulnatrix_note"
+            go_type:
+              type: "[]byte"
+          - column: "finding_templates.vulnatrix_hash"
+            go_type:
+              type: "[]byte"
+          - column: "findings.vulnatrix_note"
+            go_type:
+              type: "[]byte"
           # References to users and clients are UUIDv7 as well.
           - column: "*.user_id"
             go_type: github.com/synt0x-lab/pentmax/internal/id.ID

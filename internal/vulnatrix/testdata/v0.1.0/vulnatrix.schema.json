@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/synt0x-lab/vulnatrix/schema/vulnatrix.schema.json",
+  "title": "Vulnatrix dataset",
+  "description": "Pentest finding texts, one per weakness, bound to CWE. The texts are CC0-1.0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "datasetVersion", "generatedAt", "cweVersion", "findings"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0", "description": "Semantic version of this schema: a new optional field raises the minor version, a breaking change the major one. Validate a dataset with the schema of its own release." },
+    "datasetVersion": { "$ref": "#/$defs/semver" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "cweVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$", "description": "MITRE CWE version the CWE IDs were checked against." },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+  },
+  "$defs": {
+    "semver": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$" },
+    "id": { "type": "string", "pattern": "^VX-[A-Z][A-Z0-9]*-[0-9]{2}$" },
+    "plainText": { "type": "string", "minLength": 1, "pattern": "^[^\\s=+@-]([^\\r\\n]*\\S)?$", "description": "One line of plain text, no Markdown." },
+    "markdown": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "Markdown (CommonMark) without headings, images and raw HTML." },
+    "cweId": { "type": "integer", "minimum": 1 },
+    "date": { "type": "string", "format": "date" },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "dependentSchemas": {
+        "retired": { "properties": { "review": { "properties": { "status": { "const": "approved" } } } } }
+      },
+      "required": ["id", "title", "summary", "description", "impact", "remediation", "references", "cwe", "review"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id", "description": "Stable, never reused." },
+        "title": { "$ref": "#/$defs/plainText", "maxLength": 300 },
+        "summary": { "$ref": "#/$defs/plainText", "maxLength": 600, "description": "One or two sentences." },
+        "description": { "$ref": "#/$defs/markdown", "description": "The weakness in general, not one engagement." },
+        "impact": { "$ref": "#/$defs/markdown" },
+        "remediation": { "$ref": "#/$defs/markdown" },
+        "references": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Includes the MITRE page of the primary CWE.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "url"],
+            "properties": {
+              "title": { "$ref": "#/$defs/plainText" },
+              "url": { "type": "string", "format": "uri", "pattern": "^https://[^\\s<>\"]+$" }
+            }
+          }
+        },
+        "cwe": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["primary"],
+          "properties": {
+            "primary": { "$ref": "#/$defs/cweId" },
+            "related": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/cweId" } },
+            "rationale": { "$ref": "#/$defs/plainText", "description": "Required if MITRE marks the primary CWE Discouraged or Allowed-with-Review." }
+          }
+        },
+        "owasp": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^A[0-9]{2}:2025$" }, "description": "OWASP Top 10:2025 categories." },
+        "asvs": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^v5\\.0\\.0-[0-9]+\\.[0-9]+\\.[0-9]+$" }, "description": "OWASP ASVS 5.0.0 requirements." },
+        "typicalCvss": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["vector", "rationale"],
+          "description": "A typical case, not a rating: the severity depends on the environment.",
+          "properties": {
+            "vector": { "type": "string", "pattern": "^CVSS:4\\.0/AV:[NALP]/AC:[LH]/AT:[NP]/PR:[NLH]/UI:[NPA]/VC:[HLN]/VI:[HLN]/VA:[HLN]/SC:[HLN]/SI:[HLN]/SA:[HLN]$", "description": "CVSS 4.0, base metrics only." },
+            "rationale": { "$ref": "#/$defs/plainText" }
+          }
+        },
+        "variantOf": { "$ref": "#/$defs/id", "description": "The more general finding this one is a variant of." },
+        "gobreakx": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^VA-[A-Z]+-[0-9]{2}$" }, "description": "gobreakx cases where the weakness can be tried out." },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status"],
+          "properties": {
+            "status": { "enum": ["draft", "approved"] },
+            "reviewedBy": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$", "description": "Public alias, not a real name or an e-mail address." },
+            "reviewedAt": { "$ref": "#/$defs/date" },
+            "contentHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "SHA-256 of the approved content: the finding without review, retired and changelog, as JSON with sorted keys and no white space." }
+          },
+          "if": { "properties": { "status": { "const": "approved" } } },
+          "then": { "required": ["reviewedBy", "reviewedAt", "contentHash"] },
+          "else": { "properties": { "reviewedBy": false, "reviewedAt": false, "contentHash": false } }
+        },
+        "retired": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["since", "reason"],
+          "description": "A withdrawn finding. It stays in the dataset, so that its ID is never reused, and is left out of the exports.",
+          "properties": {
+            "since": { "$ref": "#/$defs/semver", "description": "The dataset version that withdrew it." },
+            "reason": { "$ref": "#/$defs/plainText", "maxLength": 300, "description": "One short public sentence." },
+            "replacedBy": { "$ref": "#/$defs/id", "description": "Another finding that is not retired." }
+          }
+        },
+        "changelog": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["date", "change"],
+            "properties": { "date": { "$ref": "#/$defs/date" }, "change": { "$ref": "#/$defs/plainText" } }
+          }
+        }
+      }
+    }
+  }
+}

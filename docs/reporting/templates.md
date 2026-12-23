@@ -206,6 +206,7 @@ covers:
 
 - every severity and finding status;
 - CVSS 3.1 and 4.0;
+- the CWE of two findings (`options.include_cwe`);
 - a finding whose text tries Typst and Markdown injection, very long
   unbroken strings (also in a highlighted code block) and right-to-left
   override characters;

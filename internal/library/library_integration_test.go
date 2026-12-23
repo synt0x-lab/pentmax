@@ -15,6 +15,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/audit"
 	"github.com/synt0x-lab/pentmax/internal/audit/audittest"
 	"github.com/synt0x-lab/pentmax/internal/clients"
+	"github.com/synt0x-lab/pentmax/internal/cwe"
 	"github.com/synt0x-lab/pentmax/internal/db/dbtest"
 	"github.com/synt0x-lab/pentmax/internal/db/store"
 	"github.com/synt0x-lab/pentmax/internal/engagements"
@@ -110,8 +111,10 @@ func (e *env) engagement(t *testing.T, locale string) id.ID {
 func (e *env) template(t *testing.T, locale, title string) library.Template {
 	t.Helper()
 	tpl, err := e.svc.Create(t.Context(), e.pete, library.NewTemplate{
-		Severity: findings.SeverityInput{CVSS: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"},
-		Locale:   locale,
+		Classification: library.Classification{
+			Severity: findings.SeverityInput{CVSS: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}, CWE: new(89),
+		},
+		Locale: locale,
 		Text: findings.TextInput{
 			Title: title, Description: "**" + locale + "** description", Impact: "impact", Recommendation: "fix", References: "- ref",
 		},
@@ -155,10 +158,10 @@ func TestTemplateLifecycle(t *testing.T) {
 		t.Errorf("stale put = %v", err)
 	}
 	// Severity changes; an override needs a reason.
-	if _, err := e.svc.Update(t.Context(), e.pete, tpl.ID, 2, findings.SeverityInput{CVSS: tpl.CVSS.Vector, Severity: "low"}); fieldReason(err) != "severity_reason:required" {
+	if _, err := e.svc.Update(t.Context(), e.pete, tpl.ID, 2, library.Classification{Severity: findings.SeverityInput{CVSS: tpl.CVSS.Vector, Severity: "low"}}); fieldReason(err) != "severity_reason:required" {
 		t.Errorf("override without reason = %v", err)
 	}
-	tpl, err = e.svc.Update(t.Context(), e.pete, tpl.ID, 2, findings.SeverityInput{CVSS: tpl.CVSS.Vector, Severity: "low", Reason: "internal only"})
+	tpl, err = e.svc.Update(t.Context(), e.pete, tpl.ID, 2, library.Classification{Severity: findings.SeverityInput{CVSS: tpl.CVSS.Vector, Severity: "low", Reason: "internal only"}})
 	if err != nil || tpl.Version != 3 || tpl.Severity != findings.SeverityLow || tpl.Source != findings.SourceManual || tpl.SeverityReason != "internal only" {
 		t.Fatalf("override = %+v, %v", tpl.Summary, err)
 	}
@@ -204,6 +207,66 @@ func TestTemplateLifecycle(t *testing.T) {
 	}
 }
 
+func TestTemplateCWE(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	tpl := e.template(t, "", "SQL injection")
+	if tpl.CWE == nil || tpl.CWE.ID != 89 || tpl.CWE.Name == "" {
+		t.Fatalf("created with %+v", tpl.CWE)
+	}
+	set := func(n *int, want int, version uint32) {
+		t.Helper()
+		got, err := e.svc.Update(t.Context(), e.pete, tpl.ID, tpl.Version, library.Classification{
+			Severity: findings.SeverityInput{CVSS: tpl.CVSS.Vector}, CWE: n,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tpl = got
+		if num := cweOf(tpl.CWE); num != want || tpl.Version != version {
+			t.Errorf("CWE = %d at version %d, want %d at %d", num, tpl.Version, want, version)
+		}
+	}
+	set(nil, 89, 1) // Absent keeps it; nothing changed.
+	set(new(564), 564, 2)
+	if ev, _ := audittest.Find(t, e.db, audit.ActionTemplateUpdate, audit.OutcomeSuccess); ev.Details["changed"] != "cwe" {
+		t.Errorf("event = %+v", ev.Details)
+	}
+	set(new(0), 0, 3)
+	if _, err := e.svc.Update(t.Context(), e.pete, tpl.ID, 3, library.Classification{
+		Severity: findings.SeverityInput{CVSS: tpl.CVSS.Vector}, CWE: new(99999),
+	}); fieldReason(err) != "cwe:unknown_cwe" {
+		t.Errorf("unknown = %v", err)
+	}
+	set(new(89), 89, 4)
+
+	// Both copies take it over; later changes of the template stay there.
+	eid := e.engagement(t, "en")
+	f, err := e.findings.CreateFromTemplate(t.Context(), e.peteSc, e.pete, eid, tpl.ID)
+	if err != nil || cweOf(f.CWE) != 89 {
+		t.Fatalf("copied finding = %+v, %v", f.CWE, err)
+	}
+	set(new(0), 0, 5)
+	if f, err = e.findings.Get(t.Context(), e.peteSc, eid, f.ID); err != nil || cweOf(f.CWE) != 89 {
+		t.Errorf("after the template changed = %+v, %v", f.CWE, err)
+	}
+	saved, err := e.svc.CreateFromFinding(t.Context(), e.peteSc, e.pete, eid, f.ID)
+	if err != nil || cweOf(saved.CWE) != 89 {
+		t.Errorf("template from the finding = %+v, %v", saved.CWE, err)
+	}
+	list, err := e.svc.List(t.Context())
+	if err != nil || len(list) != 2 || cweOf(list[0].CWE)+cweOf(list[1].CWE) != 89 {
+		t.Errorf("list = %+v, %v", list, err)
+	}
+}
+
+func cweOf(e *cwe.Entry) int {
+	if e == nil {
+		return 0
+	}
+	return e.ID
+}
+
 func TestTemplateValidation(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -211,12 +274,13 @@ func TestTemplateValidation(t *testing.T) {
 		in   library.NewTemplate
 		want string
 	}{
-		"no title":          {library.NewTemplate{Severity: findings.SeverityInput{Severity: "low"}}, "title:required"},
+		"no title":          {library.NewTemplate{Classification: library.Classification{Severity: findings.SeverityInput{Severity: "low"}}}, "title:required"},
 		"no severity":       {library.NewTemplate{Text: findings.TextInput{Title: "T"}}, "severity:required"},
-		"unknown locale":    {library.NewTemplate{Locale: "hu", Severity: findings.SeverityInput{Severity: "low"}, Text: findings.TextInput{Title: "T"}}, "locale:unknown_locale"},
-		"evidence ref":      {library.NewTemplate{Severity: findings.SeverityInput{Severity: "low"}, Text: findings.TextInput{Title: "T", Impact: "![shot](evidence:1)"}}, "impact:unknown_evidence"},
-		"bad cvss":          {library.NewTemplate{Severity: findings.SeverityInput{CVSS: "CVSS:3.0/AV:N"}, Text: findings.TextInput{Title: "T"}}, "cvss:unsupported_version"},
-		"reason w/o vector": {library.NewTemplate{Severity: findings.SeverityInput{Severity: "low", Reason: "x"}, Text: findings.TextInput{Title: "T"}}, "severity_reason:not_applicable"},
+		"unknown locale":    {library.NewTemplate{Locale: "hu", Classification: library.Classification{Severity: findings.SeverityInput{Severity: "low"}}, Text: findings.TextInput{Title: "T"}}, "locale:unknown_locale"},
+		"evidence ref":      {library.NewTemplate{Classification: library.Classification{Severity: findings.SeverityInput{Severity: "low"}}, Text: findings.TextInput{Title: "T", Impact: "![shot](evidence:1)"}}, "impact:unknown_evidence"},
+		"unknown CWE":       {library.NewTemplate{Classification: library.Classification{Severity: findings.SeverityInput{Severity: "low"}, CWE: new(99999)}, Text: findings.TextInput{Title: "T"}}, "cwe:unknown_cwe"},
+		"bad cvss":          {library.NewTemplate{Classification: library.Classification{Severity: findings.SeverityInput{CVSS: "CVSS:3.0/AV:N"}}, Text: findings.TextInput{Title: "T"}}, "cvss:unsupported_version"},
+		"reason w/o vector": {library.NewTemplate{Classification: library.Classification{Severity: findings.SeverityInput{Severity: "low", Reason: "x"}}, Text: findings.TextInput{Title: "T"}}, "severity_reason:not_applicable"},
 	} {
 		if _, err := e.svc.Create(t.Context(), e.pete, c.in); fieldReason(err) != c.want {
 			t.Errorf("%s: err = %v, want %s", name, err, c.want)
@@ -299,7 +363,7 @@ func TestFindingFromTemplate(t *testing.T) {
 	if tpl, err = e.svc.PutTranslation(t.Context(), e.pete, tpl.ID, tpl.Version, "en", findings.TextInput{Title: "Changed"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.Update(t.Context(), e.pete, tpl.ID, tpl.Version, findings.SeverityInput{Severity: "info"}); err != nil {
+	if _, err := e.svc.Update(t.Context(), e.pete, tpl.ID, tpl.Version, library.Classification{Severity: findings.SeverityInput{Severity: "info"}}); err != nil {
 		t.Fatal(err)
 	}
 	f, err := e.findings.Get(t.Context(), e.peteSc, en, copies[0].ID)

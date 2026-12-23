@@ -235,8 +235,8 @@ func (q *Queries) CreateReportSummary(ctx context.Context, arg CreateReportSumma
 const createReportVersion = `-- name: CreateReportVersion :exec
 INSERT INTO report_versions (id, engagement_id, number, kind, retest_id, original_report_version_id,
                              template_version_id, locale, include_authorizations,
-                             final_findings_only, docx, generated_at, requested_by, job_id, diagnostics)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')
+                             final_findings_only, include_cwe, docx, generated_at, requested_by, job_id, diagnostics)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')
 `
 
 type CreateReportVersionParams struct {
@@ -250,6 +250,7 @@ type CreateReportVersionParams struct {
 	Locale                  string
 	IncludeAuthorizations   bool
 	FinalFindingsOnly       bool
+	IncludeCwe              bool
 	Docx                    bool
 	GeneratedAt             time.Time
 	RequestedBy             id.ID
@@ -269,6 +270,7 @@ func (q *Queries) CreateReportVersion(ctx context.Context, arg CreateReportVersi
 		arg.Locale,
 		arg.IncludeAuthorizations,
 		arg.FinalFindingsOnly,
+		arg.IncludeCwe,
 		arg.Docx,
 		arg.GeneratedAt,
 		arg.RequestedBy,
@@ -565,7 +567,7 @@ SELECT r.id, r.number, r.kind, r.retest_id, rt.number AS retest_number, r.origin
                WHERE n.engagement_id = r.engagement_id AND n.kind = 'report' AND n.finalized_at IS NOT NULL
                  AND n.number > o.number) AS original_superseded,
        r.template_version_id, tv.number AS template_version_number, t.name AS template_name,
-       r.locale, r.include_authorizations, r.final_findings_only, r.docx, r.generated_at,
+       r.locale, r.include_authorizations, r.final_findings_only, r.include_cwe, r.docx, r.generated_at,
        r.requested_by, q.display_name AS requested_by_name, r.status, r.attachment_id, r.pdf_sha256, r.pdf_size,
        r.data_sha256, r.docx_sha256, r.docx_size, r.findings, r.findings_not_final, r.translation_needed, r.assets_out_of_scope,
        r.cvss_stale, r.catalog_fallbacks,
@@ -613,6 +615,7 @@ type GetReportVersionRow struct {
 	Locale                  string
 	IncludeAuthorizations   bool
 	FinalFindingsOnly       bool
+	IncludeCwe              bool
 	Docx                    bool
 	GeneratedAt             time.Time
 	RequestedBy             id.ID
@@ -672,6 +675,7 @@ func (q *Queries) GetReportVersion(ctx context.Context, arg GetReportVersionPara
 		&i.Locale,
 		&i.IncludeAuthorizations,
 		&i.FinalFindingsOnly,
+		&i.IncludeCwe,
 		&i.Docx,
 		&i.GeneratedAt,
 		&i.RequestedBy,
@@ -712,7 +716,7 @@ func (q *Queries) GetReportVersion(ctx context.Context, arg GetReportVersionPara
 const getReportVersionForJob = `-- name: GetReportVersionForJob :one
 SELECT r.id, r.engagement_id, r.number, r.kind, r.retest_id, r.original_report_version_id,
        r.template_version_id, tv.template_id, tv.kind AS template_kind, r.locale,
-       r.include_authorizations, r.final_findings_only, r.docx, r.generated_at, r.requested_by, r.status
+       r.include_authorizations, r.final_findings_only, r.include_cwe, r.docx, r.generated_at, r.requested_by, r.status
 FROM report_versions r
 JOIN report_template_versions tv ON tv.id = r.template_version_id
 WHERE r.id = ?
@@ -731,6 +735,7 @@ type GetReportVersionForJobRow struct {
 	Locale                  string
 	IncludeAuthorizations   bool
 	FinalFindingsOnly       bool
+	IncludeCwe              bool
 	Docx                    bool
 	GeneratedAt             time.Time
 	RequestedBy             id.ID
@@ -754,6 +759,7 @@ func (q *Queries) GetReportVersionForJob(ctx context.Context, argID id.ID) (GetR
 		&i.Locale,
 		&i.IncludeAuthorizations,
 		&i.FinalFindingsOnly,
+		&i.IncludeCwe,
 		&i.Docx,
 		&i.GeneratedAt,
 		&i.RequestedBy,
@@ -896,7 +902,7 @@ SELECT r.id, r.number, r.kind, r.retest_id, rt.number AS retest_number, r.origin
                WHERE n.engagement_id = r.engagement_id AND n.kind = 'report' AND n.finalized_at IS NOT NULL
                  AND n.number > o.number) AS original_superseded,
        r.template_version_id, tv.number AS template_version_number, t.name AS template_name,
-       r.locale, r.include_authorizations, r.final_findings_only, r.docx, r.generated_at,
+       r.locale, r.include_authorizations, r.final_findings_only, r.include_cwe, r.docx, r.generated_at,
        r.requested_by, q.display_name AS requested_by_name, r.status, r.attachment_id, r.pdf_sha256, r.pdf_size,
        r.data_sha256, r.docx_sha256, r.docx_size, r.findings, r.findings_not_final, r.translation_needed, r.assets_out_of_scope,
        r.cvss_stale, r.catalog_fallbacks,
@@ -946,6 +952,7 @@ type ListReportVersionsRow struct {
 	Locale                  string
 	IncludeAuthorizations   bool
 	FinalFindingsOnly       bool
+	IncludeCwe              bool
 	Docx                    bool
 	GeneratedAt             time.Time
 	RequestedBy             id.ID
@@ -1013,6 +1020,7 @@ func (q *Queries) ListReportVersions(ctx context.Context, arg ListReportVersions
 			&i.Locale,
 			&i.IncludeAuthorizations,
 			&i.FinalFindingsOnly,
+			&i.IncludeCwe,
 			&i.Docx,
 			&i.GeneratedAt,
 			&i.RequestedBy,

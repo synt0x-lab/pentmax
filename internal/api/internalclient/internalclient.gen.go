@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/synt0x-lab/pentmax/internal/id"
 )
 
@@ -409,6 +410,13 @@ type CVSSScoreRating string
 // CVSSVersion defines model for CVSSVersion.
 type CVSSVersion string
 
+// CWE An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty.
+type CWE struct {
+	Id       int      `json:"id"`
+	Name     string   `json:"name"`
+	Warnings []string `json:"warnings"`
+}
+
 // ClientRef The client. A tombstone's client may be deleted: then `id` is absent and `name` is the snapshot taken by the purge.
 type ClientRef struct {
 	Id   *id.ID `json:"id,omitempty"`
@@ -529,6 +537,9 @@ type Finding struct {
 	// Cvss A scored vector. On a finding, `score` and `rating` are the ones computed when it was saved.
 	Cvss *CVSSScore `json:"cvss,omitempty"`
 
+	// Cwe An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty.
+	Cwe *CWE `json:"cwe,omitempty"`
+
 	// Description Markdown source.
 	Description string `json:"description"`
 
@@ -575,6 +586,9 @@ type Finding struct {
 	UpdatedAt         time.Time `json:"updated_at"`
 	UpdatedBy         UserRef   `json:"updated_by"`
 	Version           int       `json:"version"`
+
+	// Vulnatrix The Vulnatrix origin of the template a finding was copied from, at that time. Internal: never part of a report or of the portal.
+	Vulnatrix *FindingVulnatrix `json:"vulnatrix,omitempty"`
 }
 
 // FindingAsset defines model for FindingAsset.
@@ -623,7 +637,10 @@ type FindingInput struct {
 	Assets      *[]FindingAssetInput `json:"assets,omitempty"`
 
 	// Cvss A CVSS 3.1 or 4.0 vector; empty or absent for none.
-	Cvss        *string `json:"cvss,omitempty"`
+	Cvss *string `json:"cvss,omitempty"`
+
+	// Cwe The number of the finding's CWE (79 for CWE-79), refused with `unknown_cwe` when the pinned list does not have it. `0` is none. Absent: none for a new finding; an update keeps the stored one, so that a client that does not know the field cannot clear it.
+	Cwe         *int    `json:"cwe,omitempty"`
 	Description *string `json:"description,omitempty"`
 	Impact      *string `json:"impact,omitempty"`
 
@@ -665,7 +682,10 @@ type FindingSummary struct {
 
 	// Cvss A scored vector. On a finding, `score` and `rating` are the ones computed when it was saved.
 	Cvss *CVSSScore `json:"cvss,omitempty"`
-	Id   id.ID      `json:"id"`
+
+	// Cwe An entry of the MITRE CWE List. `warnings` advise against it, they refuse nothing: `deprecated`, `category`, `view`, `prohibited` and `discouraged` as MITRE's list states; `unknown` for a stored number that the pinned list does not have, whose `name` is empty.
+	Cwe *CWE  `json:"cwe,omitempty"`
+	Id  id.ID `json:"id"`
 
 	// RemediationStatus The remediation status of a finding, independent of its content status. `open`, `fix_reported` and `risk_accepted` are set by the client and the team; the retest sets `retest_pending`, `resolved` and `not_resolved`.
 	RemediationStatus RemediationStatus `json:"remediation_status"`
@@ -688,6 +708,15 @@ type FindingSummary struct {
 	Version   int       `json:"version"`
 }
 
+// FindingVulnatrix The Vulnatrix origin of the template a finding was copied from, at that time. Internal: never part of a report or of the portal.
+type FindingVulnatrix struct {
+	Id string `json:"id"`
+
+	// Note The internal note of an imported template: what Vulnatrix says to its users. Never part of a report or of the portal, and not a rating.
+	Note    VulnatrixNote `json:"note"`
+	Version string        `json:"version"`
+}
+
 // MarkdownNode A node of the document tree of Markdown content. The type set is closed; only the members of a node's type are present. Text is plain text and must be shown as such: raw HTML in the source arrives as text or as a code block with lang `html`. `href` is always an absolute http, https or mailto URL. An `evidence` node is an inline reference to the finding's evidence with that `number` (`text` is its alternative text, `title` optional); the evidence exists when the finding is saved, but clients must still render a missing one as a placeholder. No other image is ever part of a tree.
 type MarkdownNode = json.RawMessage
 
@@ -705,6 +734,12 @@ type Problem struct {
 
 	// Field The request field that failed validation (code `invalid_field`).
 	Field *string `json:"field,omitempty"`
+
+	// Fields The place in a refused file of a Vulnatrix release, or its findings that cannot be imported (codes `release_invalid`, `decisions_invalid`, `import_stale`).
+	Fields *[]struct {
+		Field  string `json:"field"`
+		Reason string `json:"reason"`
+	} `json:"fields,omitempty"`
 
 	// NeededBytes What the refused upload needed (code `quota_exceeded`).
 	NeededBytes *int64 `json:"needed_bytes,omitempty"`
@@ -882,6 +917,25 @@ type UserRef struct {
 	Id          id.ID  `json:"id"`
 }
 
+// VulnatrixNote The internal note of an imported template: what Vulnatrix says to its users. Never part of a report or of the portal, and not a rating.
+type VulnatrixNote struct {
+	// Cwe The primary CWE of the release, whatever the template has now.
+	Cwe int `json:"cwe"`
+
+	// CweRationale Why `cwe` was chosen; empty when it needs no reason.
+	CweRationale string `json:"cwe_rationale"`
+	CweRelated   []int  `json:"cwe_related"`
+
+	// CweUnknown The pinned CWE List does not have `cwe`, so the template was imported without one.
+	CweUnknown bool `json:"cwe_unknown"`
+
+	// TypicalCvss The CVSS 4.0 vector of a typical case. The severity depends on the environment.
+	TypicalCvss *struct {
+		Rationale string `json:"rationale"`
+		Vector    string `json:"vector"`
+	} `json:"typical_cvss,omitempty"`
+}
+
 // AssigneeID defines model for AssigneeID.
 type AssigneeID = id.ID
 
@@ -1024,6 +1078,12 @@ type UpdateFindingParams struct {
 type UploadEvidenceParams struct {
 	// Filename The original file name, metadata only: 1–255 characters, no control or bidirectional formatting characters, no `/` or `\`.
 	Filename string `form:"filename" json:"filename"`
+}
+
+// ExportFindingsSarifParams defines parameters for ExportFindingsSarif.
+type ExportFindingsSarifParams struct {
+	// IncludeDrafts Also export findings that are not final (draft and in review). Default false.
+	IncludeDrafts *bool `form:"include_drafts,omitempty" json:"include_drafts,omitempty"`
 }
 
 // CreateFindingJSONRequestBody defines body for CreateFinding for application/json ContentType.
@@ -1171,6 +1231,15 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /engagements/{id}/findings/{findingId}/evidence (the `UploadEvidence` operationId).
 	UploadEvidenceWithBody(ctx context.Context, id EngagementID, findingId FindingID, params *UploadEvidenceParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ExportFindingsSarif Export the findings as a SARIF 2.1.0 file (admins and the engagement's team)
+	//
+	// A file to exchange findings with other tools. It holds client data: the text of the findings and the names of the affected assets. It never holds evidence, comments, internal notes, or the names of users, the client or the engagement; where a text shows evidence it says "(evidence 3, not included in this file)". Findings of every remediation status are in the file, with the status as the property `remediationStatus` of the result. The same state exported by the same version gives the same bytes.
+	//
+	// Always a download (`Content-Disposition: attachment`, named `findings-<engagement id>.sarif`) with its SHA-256 in `Repr-Digest` (RFC 9530). Every export is audited as `finding.export` before the first byte.
+	//
+	// Corresponds with GET /engagements/{id}/sarif (the `ExportFindingsSarif` operationId).
+	ExportFindingsSarif(ctx context.Context, id EngagementID, params *ExportFindingsSarifParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListScopeItems List the scope items of an engagement with overlap warnings
 	//
@@ -1336,6 +1405,25 @@ func (c *Client) ListEvidence(ctx context.Context, id EngagementID, findingId Fi
 // Corresponds with POST /engagements/{id}/findings/{findingId}/evidence (the `UploadEvidence` operationId).
 func (c *Client) UploadEvidenceWithBody(ctx context.Context, id EngagementID, findingId FindingID, params *UploadEvidenceParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUploadEvidenceRequestWithBody(c.Server, id, findingId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ExportFindingsSarif Export the findings as a SARIF 2.1.0 file (admins and the engagement's team)
+//
+// A file to exchange findings with other tools. It holds client data: the text of the findings and the names of the affected assets. It never holds evidence, comments, internal notes, or the names of users, the client or the engagement; where a text shows evidence it says "(evidence 3, not included in this file)". Findings of every remediation status are in the file, with the status as the property `remediationStatus` of the result. The same state exported by the same version gives the same bytes.
+//
+// Always a download (`Content-Disposition: attachment`, named `findings-<engagement id>.sarif`) with its SHA-256 in `Repr-Digest` (RFC 9530). Every export is audited as `finding.export` before the first byte.
+//
+// Corresponds with GET /engagements/{id}/sarif (the `ExportFindingsSarif` operationId).
+func (c *Client) ExportFindingsSarif(ctx context.Context, id EngagementID, params *ExportFindingsSarifParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExportFindingsSarifRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1722,6 +1810,67 @@ func NewUploadEvidenceRequestWithBody(server string, id EngagementID, findingId 
 	return req, nil
 }
 
+// NewExportFindingsSarifRequest constructs an http.Request for the ExportFindingsSarif method
+func NewExportFindingsSarifRequest(server string, id EngagementID, params *ExportFindingsSarifParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/engagements/%s/sarif", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.IncludeDrafts != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include_drafts", *params.IncludeDrafts, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListScopeItemsRequest constructs an http.Request for the ListScopeItems method
 func NewListScopeItemsRequest(server string, id EngagementID) (*http.Request, error) {
 	var err error
@@ -1875,6 +2024,17 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /engagements/{id}/findings/{findingId}/evidence (the `UploadEvidence` operationId).
 	UploadEvidenceWithBodyWithResponse(ctx context.Context, id EngagementID, findingId FindingID, params *UploadEvidenceParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadEvidenceResponse, error)
+
+	// ExportFindingsSarifWithResponse Export the findings as a SARIF 2.1.0 file (admins and the engagement's team)
+	//
+	// A file to exchange findings with other tools. It holds client data: the text of the findings and the names of the affected assets. It never holds evidence, comments, internal notes, or the names of users, the client or the engagement; where a text shows evidence it says "(evidence 3, not included in this file)". Findings of every remediation status are in the file, with the status as the property `remediationStatus` of the result. The same state exported by the same version gives the same bytes.
+	//
+	// Always a download (`Content-Disposition: attachment`, named `findings-<engagement id>.sarif`) with its SHA-256 in `Repr-Digest` (RFC 9530). Every export is audited as `finding.export` before the first byte.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /engagements/{id}/sarif (the `ExportFindingsSarif` operationId).
+	ExportFindingsSarifWithResponse(ctx context.Context, id EngagementID, params *ExportFindingsSarifParams, reqEditors ...RequestEditorFn) (*ExportFindingsSarifResponse, error)
 
 	// ListScopeItemsWithResponse List the scope items of an engagement with overlap warnings
 	//
@@ -2550,6 +2710,83 @@ func (r UploadEvidenceResponse) ContentType() string {
 	return ""
 }
 
+// ExportFindingsSarifResponse200Headers the declared response headers of an HTTP 200 response for ExportFindingsSarif
+type ExportFindingsSarifResponse200Headers struct {
+	ContentDisposition *string
+	ReprDigest         *string
+}
+
+type ExportFindingsSarifResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationsarifJSON200 the response for an HTTP 200 `application/sarif+json` response
+	ApplicationsarifJSON200 *openapi_types.File
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ExportFindingsSarifResponse200Headers
+}
+
+// GetApplicationsarifJSON200 returns the response for an HTTP 200 `application/sarif+json` response
+func (r ExportFindingsSarifResponse) GetApplicationsarifJSON200() *openapi_types.File {
+	return r.ApplicationsarifJSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ExportFindingsSarifResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ExportFindingsSarifResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ExportFindingsSarifResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ExportFindingsSarifResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r ExportFindingsSarifResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ExportFindingsSarifResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ExportFindingsSarifResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ExportFindingsSarifResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListScopeItemsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2746,6 +2983,23 @@ func (c *ClientWithResponses) UploadEvidenceWithBodyWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseUploadEvidenceResponse(rsp)
+}
+
+// ExportFindingsSarifWithResponse Export the findings as a SARIF 2.1.0 file (admins and the engagement's team)
+//
+// A file to exchange findings with other tools. It holds client data: the text of the findings and the names of the affected assets. It never holds evidence, comments, internal notes, or the names of users, the client or the engagement; where a text shows evidence it says "(evidence 3, not included in this file)". Findings of every remediation status are in the file, with the status as the property `remediationStatus` of the result. The same state exported by the same version gives the same bytes.
+//
+// Always a download (`Content-Disposition: attachment`, named `findings-<engagement id>.sarif`) with its SHA-256 in `Repr-Digest` (RFC 9530). Every export is audited as `finding.export` before the first byte.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /engagements/{id}/sarif (the `ExportFindingsSarif` operationId).
+func (c *ClientWithResponses) ExportFindingsSarifWithResponse(ctx context.Context, id EngagementID, params *ExportFindingsSarifParams, reqEditors ...RequestEditorFn) (*ExportFindingsSarifResponse, error) {
+	rsp, err := c.ExportFindingsSarif(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExportFindingsSarifResponse(rsp)
 }
 
 // ListScopeItemsWithResponse List the scope items of an engagement with overlap warnings
@@ -3335,6 +3589,80 @@ func ParseUploadEvidenceResponse(rsp *http.Response) (*UploadEvidenceResponse, e
 			headers.RetryAfter = &value
 		}
 		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseExportFindingsSarifResponse parses an HTTP response from a ExportFindingsSarifWithResponse call
+func ParseExportFindingsSarifResponse(rsp *http.Response) (*ExportFindingsSarifResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ExportFindingsSarifResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest openapi_types.File
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationsarifJSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ExportFindingsSarifResponse200Headers
+		if values := rsp.Header.Values("Content-Disposition"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Content-Disposition", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ContentDisposition = &value
+		}
+		if values := rsp.Header.Values("Repr-Digest"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Repr-Digest", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ReprDigest = &value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil
