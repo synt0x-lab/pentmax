@@ -191,3 +191,43 @@ func TestHardenxPoorDriver(t *testing.T) {
 	_, err := connector{&rewriter{}, pool}.Connect(t.Context())
 	wantError(t, err, "lacks an interface")
 }
+
+func TestHardenxRouteLists(t *testing.T) {
+	t.Parallel()
+	routes := []Route{{Pattern: "GET /a"}, {Pattern: "GET /b"}, {Pattern: "GET /c"}}
+	got, err := underAttack(routes, map[string][]string{"one": {"GET /a"}, "two": {"GET /c"}})
+	if err != nil || !slices.Equal(got, []string{"GET /b"}) {
+		t.Errorf("underAttack = %v, %v", got, err)
+	}
+	_, err = underAttack(routes, map[string][]string{"one": {"GET /gone"}})
+	wantError(t, err, `"GET /gone" under "one"`)
+	_, err = underAttack(routes, map[string][]string{"one": {"GET /a"}, "two": {"GET /a"}})
+	wantError(t, err, `"GET /a" under "two"`)
+}
+
+func TestHardenxOptions(t *testing.T) {
+	t.Parallel()
+	type options struct {
+		Service fmt.Stringer
+		Limit   int
+	}
+	service, reasons := &strings.Builder{}, map[string]string{"Limit": "the default"}
+	if err := checkOptions(options{Service: service}, reasons); err != nil {
+		t.Error(err)
+	}
+	for _, tt := range []struct {
+		name    string
+		opts    options
+		reasons map[string]string
+		want    string
+	}{
+		{"no service", options{}, reasons, "no Service"},
+		{"no service, with a reason", options{}, map[string]string{"Limit": "the default", "Service": "not now"}, "no Service"},
+		{"nil pointer as a service", options{Service: (*strings.Builder)(nil)}, reasons, "no Service"},
+		{"no reason", options{Service: service}, nil, "leaves Limit empty"},
+		{"reason for a field that is set", options{Service: service, Limit: 1}, reasons, "notSet has Limit, but the stack sets it"},
+		{"reason for no field", options{Service: service}, map[string]string{"Limit": "the default", "Old": "gone"}, "no such field"},
+	} {
+		wantError(t, checkOptions(tt.opts, tt.reasons), tt.want)
+	}
+}

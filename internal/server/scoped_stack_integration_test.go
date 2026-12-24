@@ -29,11 +29,13 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/attachments"
 	"github.com/synt0x-lab/pentmax/internal/audit/audittest"
 	"github.com/synt0x-lab/pentmax/internal/auth"
+	"github.com/synt0x-lab/pentmax/internal/backup"
 	"github.com/synt0x-lab/pentmax/internal/checklist"
 	"github.com/synt0x-lab/pentmax/internal/clients"
 	"github.com/synt0x-lab/pentmax/internal/config"
 	"github.com/synt0x-lab/pentmax/internal/db/dbtest"
 	"github.com/synt0x-lab/pentmax/internal/db/store"
+	"github.com/synt0x-lab/pentmax/internal/diskmon"
 	"github.com/synt0x-lab/pentmax/internal/engagements"
 	"github.com/synt0x-lab/pentmax/internal/findings"
 	"github.com/synt0x-lab/pentmax/internal/id"
@@ -41,7 +43,9 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/jobs"
 	"github.com/synt0x-lab/pentmax/internal/library"
 	"github.com/synt0x-lab/pentmax/internal/lifecycle"
+	"github.com/synt0x-lab/pentmax/internal/mail/mailtest"
 	"github.com/synt0x-lab/pentmax/internal/portal"
+	"github.com/synt0x-lab/pentmax/internal/pwreset"
 	"github.com/synt0x-lab/pentmax/internal/questionnaire"
 	"github.com/synt0x-lab/pentmax/internal/remediation"
 	"github.com/synt0x-lab/pentmax/internal/render"
@@ -71,6 +75,10 @@ func (stackRenderer) Render(_ context.Context, b render.Bundle, _ render.Params,
 	}
 	n, err := dst.Write(out)
 	return render.Result{Bytes: int64(n)}, err
+}
+
+func (stackRenderer) SelfTestRun(context.Context) (render.SelfTest, error) {
+	return render.SelfTest{Bytes: 1}, nil
 }
 
 // stackDOCX is the smallest DOCX pentmax stores: a main document and core
@@ -108,6 +116,7 @@ func TestMain(m *testing.M) { os.Exit(dbtest.Main(m, &mysqlServer)) }
 // cmd/pentmax/serve.go wires it.
 type stack struct {
 	srv          *Server
+	opts         Options // of srv
 	db           *sql.DB
 	admin, pete  string // session tokens
 	adminID      id.ID
@@ -172,7 +181,7 @@ func newStackOn(t *testing.T, pool *sql.DB) *stack {
 	})
 	s.worker = jobs.NewWorker(pool, jobs.Options{})
 	s.worker.Handle(reports.JobKind, reportAdmin.Render)
-	s.srv = New(config.Default().Server, slog.New(slog.DiscardHandler), Options{
+	s.opts = Options{
 		ReportTemplates: reportTemplates,
 		Reports:         reportAdmin,
 		Sessions:        sessions,
@@ -208,7 +217,15 @@ func newStackOn(t *testing.T, pool *sql.DB) *stack {
 		// Every route is called many times by one portal account; the limit
 		// itself is tested in portallimit_test.go.
 		PortalRate: LoginRate{Limit: 10000, Window: time.Minute},
-	})
+
+		Auth:          authn,
+		AuditAnchor:   rec,
+		Disk:          diskmon.New(diskmon.Options{DB: pool}),
+		Backup:        backup.NewMonitor(backup.MonitorOptions{DB: pool}),
+		Renderer:      stackRenderer{},
+		PasswordReset: pwreset.New(pwreset.Options{DB: pool, Audit: rec, Auth: authn, Mail: mailtest.New(t, pool, &mailtest.Outbox{}), TTL: time.Hour}),
+	}
+	s.srv = New(config.Default().Server, slog.New(slog.DiscardHandler), s.opts)
 
 	user := func(email string, role identity.Role) (id.ID, string) {
 		uid, err := id.New()

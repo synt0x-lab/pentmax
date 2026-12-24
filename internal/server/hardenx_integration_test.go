@@ -38,10 +38,6 @@ const (
 	deleteEntry   = "DELETE /api/portal/engagements/{engagementId}/vault/{entryId}"
 )
 
-// notAttacked is how many routes of the server have no rule here yet. A new route
-// changes the number: write a rule for it, or raise the number on purpose.
-const notAttacked = 223
-
 // proofs says which defence holds which route. Each pair is proven alone: without
 // the defence, an attack on this one route must succeed. The value names the
 // weakened queries that the attack must reach.
@@ -140,8 +136,9 @@ func hardenxSpec(t *testing.T, off string) attack.Spec {
 		putEntry:      access.Owner("entry").WithRole("client"),
 		deleteEntry:   access.Owner("entry").WithRole("client"),
 	}
+	routes := []string{route}
 	if off == "" {
-		h.checkCoverage(slices.Sorted(maps.Keys(rules)))
+		routes = h.coverage(slices.Sorted(maps.Keys(rules)))
 	} else {
 		rule, ok := rules[route]
 		if !ok {
@@ -154,7 +151,7 @@ func hardenxSpec(t *testing.T, off string) attack.Spec {
 	staffOwners, clientOwners := []string{"pete", "paul"}, []string{"carol", "dave"}
 	return attack.Spec{
 		Target:     attack.Handler(h.srv.Handler()),
-		Routes:     slices.Collect(maps.Keys(rules)),
+		Routes:     routes,
 		LoginCheck: "GET /api/internal/session",
 		Actors: []attack.Actor{
 			h.session("ada", "admin"), h.session("pete", "pentester"), h.session("paul", "pentester"),
@@ -193,23 +190,26 @@ type hardenx struct {
 	clients map[string]id.ID // by the name of the portal user
 }
 
-// checkCoverage says what the attack leaves out, and fails when that changes.
-func (h *hardenx) checkCoverage(attacked []string) {
+// coverage checks that nothing is left out silently, and returns the routes that
+// must have a rule.
+func (h *hardenx) coverage(ruled []string) []string {
 	h.t.Helper()
-	if bad := withoutProof(attacked, proofs, unproven); len(bad) > 0 {
+	if bad := withoutProof(ruled, proofs, unproven); len(bad) > 0 {
 		h.t.Errorf("give these routes a proof, or a reason in unproven: %v", bad)
 	}
-	var rest []string
-	for _, r := range h.srv.Routes() {
-		if !slices.Contains(attacked, r.Pattern) {
-			rest = append(rest, r.Pattern)
-		}
+	if err := checkOptions(h.opts, notSet); err != nil {
+		h.t.Error(err)
 	}
-	h.t.Logf("%d of %d routes are attacked; nothing is known here about the other %d:\n%s",
-		len(attacked), len(attacked)+len(rest), len(rest), strings.Join(rest, "\n"))
-	if len(rest) != notAttacked {
-		h.t.Errorf("%d routes are not attacked, but notAttacked is %d", len(rest), notAttacked)
+	all := h.srv.Routes()
+	routes, err := underAttack(all, noRule)
+	if err != nil {
+		h.t.Fatal(err)
 	}
+	h.t.Logf("%d of %d routes are attacked; nothing is known here about the other %d:", len(routes), len(all), len(all)-len(routes))
+	for _, name := range slices.Sorted(maps.Keys(noRule)) {
+		h.t.Logf("%s: %d", name, len(noRule[name]))
+	}
+	return routes
 }
 
 func (h *hardenx) addUser(name string, role identity.Role) {
