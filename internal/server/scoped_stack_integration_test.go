@@ -56,6 +56,7 @@ import (
 	"github.com/synt0x-lab/pentmax/internal/storage"
 	"github.com/synt0x-lab/pentmax/internal/templates"
 	"github.com/synt0x-lab/pentmax/internal/toolimport"
+	"github.com/synt0x-lab/pentmax/internal/useradmin"
 	"github.com/synt0x-lab/pentmax/internal/vault"
 )
 
@@ -124,7 +125,12 @@ type stack struct {
 
 func newStack(t *testing.T) *stack {
 	t.Helper()
-	pool := mysqlServer.AppDB(t)
+	return newStackOn(t, mysqlServer.AppDB(t))
+}
+
+// newStackOn is newStack with the given pool of an empty, migrated schema.
+func newStackOn(t *testing.T, pool *sql.DB) *stack {
+	t.Helper()
 	rec := audittest.New(t, pool, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	backend, err := storage.OpenVolume(filepath.Join(t.TempDir(), "files"))
 	if err != nil {
@@ -173,6 +179,7 @@ func newStack(t *testing.T) *stack {
 		Tokens: apitoken.New(apitoken.Options{DB: pool, Audit: rec, Config: apitoken.Config{
 			DefaultLifetime: 30 * 24 * time.Hour, MaxLifetime: 90 * 24 * time.Hour, MaxPerUser: 20,
 		}}),
+		Users:          useradmin.New(useradmin.Options{DB: pool, Auth: authn, Audit: rec}),
 		Clients:        clients.New(clients.Options{DB: pool, Audit: rec}),
 		Engagements:    engagements.New(engagements.Options{DB: pool, Audit: rec}),
 		Scope:          scope.New(scope.Options{DB: pool, Audit: rec}),
