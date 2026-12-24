@@ -3,8 +3,8 @@
 // approve it; the admin, who never changed it, approves it; the final
 // finding is locked, comments stay open, and reopening needs a reason that
 // lands on the timeline. review.required is organization-wide: the test
-// turns it off again at the end, and no other spec changes a finding's
-// status.
+// turns it off again at the end, and playwright.config.ts keeps it apart from
+// the spec that finalizes a finding without review.
 import { expect, test, type Page } from "@playwright/test";
 import { admin, pentester, signInInternal } from "./users";
 import { showTab } from "./tabs";
