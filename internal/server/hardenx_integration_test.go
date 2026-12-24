@@ -205,9 +205,9 @@ func (h *hardenx) coverage(ruled []string) []string {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	h.t.Logf("%d of %d routes are attacked; nothing is known here about the other %d:", len(routes), len(all), len(all)-len(routes))
+	h.t.Logf("%d of %d routes are attacked; noRule says why the other %d are not:", len(routes), len(all), len(all)-len(routes))
 	for _, name := range slices.Sorted(maps.Keys(noRule)) {
-		h.t.Logf("%s: %d", name, len(noRule[name]))
+		h.t.Logf("%s, %d: %s", name, len(noRule[name].routes), noRule[name].why)
 	}
 	return routes
 }

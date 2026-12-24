@@ -195,14 +195,16 @@ func TestHardenxPoorDriver(t *testing.T) {
 func TestHardenxRouteLists(t *testing.T) {
 	t.Parallel()
 	routes := []Route{{Pattern: "GET /a"}, {Pattern: "GET /b"}, {Pattern: "GET /c"}}
-	got, err := underAttack(routes, map[string][]string{"one": {"GET /a"}, "two": {"GET /c"}})
+	got, err := underAttack(routes, map[string]leftOut{"one": {"a reason", []string{"GET /a"}}, "two": {"a reason", []string{"GET /c"}}})
 	if err != nil || !slices.Equal(got, []string{"GET /b"}) {
 		t.Errorf("underAttack = %v, %v", got, err)
 	}
-	_, err = underAttack(routes, map[string][]string{"one": {"GET /gone"}})
+	_, err = underAttack(routes, map[string]leftOut{"one": {"a reason", []string{"GET /gone"}}})
 	wantError(t, err, `"GET /gone" under "one"`)
-	_, err = underAttack(routes, map[string][]string{"one": {"GET /a"}, "two": {"GET /a"}})
+	_, err = underAttack(routes, map[string]leftOut{"one": {"a reason", []string{"GET /a"}}, "two": {"a reason", []string{"GET /a"}}})
 	wantError(t, err, `"GET /a" under "two"`)
+	_, err = underAttack(routes, map[string]leftOut{"one": {"", []string{"GET /a"}}})
+	wantError(t, err, `no reason for "one"`)
 }
 
 func TestHardenxOptions(t *testing.T) {
