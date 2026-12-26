@@ -15,11 +15,12 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/synt0x-lab/gohardenx/attack"
 
 	"github.com/synt0x-lab/pentmax/internal/identity"
 	"github.com/synt0x-lab/pentmax/internal/policy"
@@ -139,7 +140,6 @@ func replaceOnce(query, old, weaker string) (string, error) {
 type weakened struct {
 	queries  map[string]string        // query to its replacement
 	policies map[string]policy.Policy // route to its replacement
-	mustRun  []string                 // names of replaced queries that the attack must reach
 }
 
 // weakPolicy has a name that shows in Server.Routes.
@@ -150,8 +150,8 @@ const weakPrefix = "weakened "
 func (p weakPolicy) Name() string { return weakPrefix + p.Policy.Name() }
 
 // weaken takes d out of the given queries, by name, and of the route tables.
-func weaken(d defence, queries map[string]string, mustRun []string) (weakened, error) {
-	w := weakened{queries: map[string]string{}, policies: map[string]policy.Policy{}, mustRun: mustRun}
+func weaken(d defence, queries map[string]string) (weakened, error) {
+	w := weakened{queries: map[string]string{}, policies: map[string]policy.Policy{}}
 	if d.query != nil {
 		for name, query := range queries {
 			q, err := d.query(name, query)
@@ -160,14 +160,6 @@ func weaken(d defence, queries map[string]string, mustRun []string) (weakened, e
 			}
 			if q != "" {
 				w.queries[query] = q
-			}
-		}
-		if len(mustRun) == 0 {
-			return w, fmt.Errorf("no query is named that must run")
-		}
-		for _, name := range mustRun {
-			if w.queries[queries[name]] == "" {
-				return w, fmt.Errorf("there is no query %s to weaken", name)
 			}
 		}
 	}
@@ -222,18 +214,13 @@ func (w weakened) inUse(routes []Route) error {
 
 // newWeakStack builds the stack with w. Its database pool always goes through the
 // rewriter, so the attacks on the complete application test that as well.
-func newWeakStack(t *testing.T, w weakened) *stack {
+func newWeakStack(t *testing.T, w weakened, trace *attack.Trace) *stack {
 	t.Helper()
 	// The route tables are shared. No parallel test runs beside a test that is not
 	// parallel, and Setenv panics in one that is.
 	t.Setenv("PENTMAX_TEST_WEAKENED", "1")
-	rw := &rewriter{queries: w.queries, ran: map[string]bool{}}
+	rw := &rewriter{queries: w.queries, trace: trace}
 	pool := rw.wrap(t, mysqlServer.AppDB(t))
-	t.Cleanup(func() {
-		if names := rw.missed(w.mustRun); len(names) > 0 {
-			t.Errorf("the attack never reached the weakened queries %v, so it says nothing about them", names)
-		}
-	})
 	var s *stack
 	w.during(func() { s = newStackOn(t, pool) })
 	if err := w.inUse(s.srv.Routes()); err != nil {
@@ -277,8 +264,7 @@ func storeQueries(t *testing.T) map[string]string {
 // rewriter replaces whole queries on their way to the database driver.
 type rewriter struct {
 	queries map[string]string
-	mu      sync.Mutex
-	ran     map[string]bool // names of the replaced queries that were sent
+	trace   *attack.Trace // gets the names of the replaced queries that were sent
 }
 
 func (rw *rewriter) text(query string) string {
@@ -286,16 +272,8 @@ func (rw *rewriter) text(query string) string {
 	if !ok {
 		return query
 	}
-	rw.mu.Lock()
-	defer rw.mu.Unlock()
-	rw.ran[queryNameLine.FindStringSubmatch(query)[1]] = true
+	rw.trace.Ran(queryNameLine.FindStringSubmatch(query)[1])
 	return weaker
-}
-
-func (rw *rewriter) missed(names []string) []string {
-	rw.mu.Lock()
-	defer rw.mu.Unlock()
-	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return rw.ran[name] })
 }
 
 // wrap returns a pool that uses the connections of pool, so they have the settings

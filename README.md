@@ -205,6 +205,11 @@ can be reproduced locally with the same command:
 | `task image:build`, `task image:scan` | build both images; Trivy (vulnerabilities, secrets, Dockerfiles), CycloneDX SBOMs in `bin/scan/` |
 | `task compose:up`, `task compose:verify` | start the prod stack and verify non-root, read-only, capabilities, networks and HTTPS |
 
+One [integration test](internal/server/hardenx_integration_test.go) attacks
+some of the routes of Pentmax with
+[gohardenx](https://github.com/synt0x-lab/gohardenx). A green run does not
+prove that Pentmax is secure.
+
 To see the gates fail on GitHub, push a throwaway branch that adds a
 vulnerable runtime dependency (`pnpm --filter @pentmax/web add
 lodash@4.17.20`) and a fake token (any `ghp_` followed by 36 random

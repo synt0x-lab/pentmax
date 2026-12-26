@@ -38,83 +38,81 @@ const (
 	deleteEntry   = "DELETE /api/portal/engagements/{engagementId}/vault/{entryId}"
 )
 
-// proofs says which defence holds which route. Each pair is proven alone: without
-// the defence, an attack on this one route must succeed. The value names the
-// weakened queries that the attack must reach.
-var proofs = map[string][]string{
-	"assignment-scope @ " + getEngagement: {"GetEngagement"},
-	"assignment-scope @ " + postFile:      {"LockEngagement"},
-	"assignment-scope @ " + getFile:       {"GetAttachment"},
-	"assignment-scope @ " + deleteFile:    {"LockEngagement"},
-	"assignment-scope @ " + getFinding:    {"GetFinding"},
-	"assignment-scope @ " + putFinding:    {"LockEngagement", "GetFinding"},
-	"assignment-scope @ " + deleteFinding: {"LockEngagement"},
+// proofs says which defence holds which routes. Without the defence, an attack must
+// succeed on each of them, and it must reach the weakened queries in Runs.
+var proofs = []attack.Proof{
+	{Defence: "assignment-scope", Routes: []string{getEngagement}, Runs: []string{"GetEngagement"}},
+	{Defence: "assignment-scope", Routes: []string{postFile, deleteFile, deleteFinding}, Runs: []string{"LockEngagement"}},
+	{Defence: "assignment-scope", Routes: []string{getFile}, Runs: []string{"GetAttachment"}},
+	{Defence: "assignment-scope", Routes: []string{getFinding}, Runs: []string{"GetFinding"}},
+	{Defence: "assignment-scope", Routes: []string{putFinding}, Runs: []string{"LockEngagement", "GetFinding"}},
 
-	"finding-in-engagement @ " + deleteFinding: {"LockFinding", "DeleteFinding"},
+	{Defence: "finding-in-engagement", Routes: []string{deleteFinding}, Runs: []string{"LockFinding", "DeleteFinding"}},
 
-	"client-scope @ " + getVisible: {"PortalGetEngagement"},
+	{Defence: "client-scope", Routes: []string{getVisible}, Runs: []string{"PortalGetEngagement"}},
 	// Either query alone still holds: the first one looks for the engagement.
-	"client-scope @ " + getVault:    {"PortalGetEngagement", "PortalListVaultEntries"},
-	"client-scope @ " + putEntry:    {"PortalLockVaultEntry"},
-	"client-scope @ " + deleteEntry: {"PortalLockVaultEntry"},
+	{Defence: "client-scope", Routes: []string{getVault}, Runs: []string{"PortalGetEngagement", "PortalListVaultEntries"}},
+	{Defence: "client-scope", Routes: []string{putEntry, deleteEntry}, Runs: []string{"PortalLockVaultEntry"}},
 
-	"admin-only @ " + getUsers:    nil,
-	"admin-only @ " + patchUser:   nil,
-	"mfa-step @ " + getUsers:      nil,
-	"mfa-step @ " + patchUser:     nil,
-	"token-scope @ " + putFinding: nil,
+	{Defence: "admin-only", Routes: []string{getUsers, patchUser}},
+	{Defence: "mfa-step", Routes: []string{getUsers, patchUser}},
+	{Defence: "token-scope", Routes: []string{putFinding}},
 }
 
-// unproven gives the reason for each route under attack that has no proof.
-var unproven = map[string]string{}
-
-// TestHardenx attacks the complete application, and then each route once without
+// TestHardenx attacks the complete application, and then each route again without
 // each defence that holds it.
 func TestHardenx(t *testing.T) {
-	attack.Prove(t, hardenxSpec, slices.Sorted(maps.Keys(proofs))...)
+	attack.ProveRoutes(t, hardenxSpec, proofs...)
 }
 
-// withoutProof returns the routes that neither have a proof nor a reason, and the
-// reasons that are empty or not needed.
-func withoutProof(routes []string, proofs map[string][]string, reasons map[string]string) []string {
+// checkProofs finds two mistakes that gohardenx only mentions in a green run: a route
+// with a rule and without a proof, and weakened queries that no proof asks for.
+func checkProofs(proofs []attack.Proof, rules access.Rules) error {
 	proven := map[string]bool{}
-	for pair := range proofs {
-		_, route, _ := strings.Cut(pair, " @ ")
-		proven[route] = true
-	}
-	bad := slices.DeleteFunc(slices.Sorted(maps.Keys(reasons)), func(route string) bool {
-		return reasons[route] != "" && !proven[route] && slices.Contains(routes, route)
-	})
-	for _, route := range routes {
-		if _, ok := reasons[route]; !ok && !proven[route] {
-			bad = append(bad, route)
+	for _, p := range proofs {
+		if defences[p.Defence].query != nil && len(p.Runs) == 0 {
+			return fmt.Errorf("the proof of %s on %v names no query in Runs", p.Defence, p.Routes)
+		}
+		for _, route := range p.Routes {
+			proven[route] = true
 		}
 	}
-	return bad
+	for _, route := range slices.Sorted(maps.Keys(rules)) {
+		if !proven[route] {
+			return fmt.Errorf("%s has a rule, but no proof", route)
+		}
+	}
+	return nil
 }
 
 // hardenxSpec describes the application to gohardenx. The parameter off is empty or
-// a key of proofs.
+// a key of defences.
 func hardenxSpec(t *testing.T, off string) attack.Spec {
 	t.Helper()
 	var w weakened
-	name, route, _ := strings.Cut(off, " @ ")
 	if off != "" {
-		mustRun, known := proofs[off]
-		d, ok := defences[name]
-		if !known || !ok {
+		d, ok := defences[off]
+		if !ok {
 			t.Fatalf("unknown defence %q", off)
 		}
 		var err error
-		if w, err = weaken(d, storeQueries(t), mustRun); err != nil {
-			t.Fatalf("%s: %v", name, err)
+		if w, err = weaken(d, storeQueries(t)); err != nil {
+			t.Fatalf("%s: %v", off, err)
 		}
 	}
-	h := &hardenx{stack: newWeakStack(t, w), t: t, users: map[string]id.ID{}, clients: map[string]id.ID{}}
+	trace := &attack.Trace{}
+	h := &hardenx{stack: newWeakStack(t, w, trace), t: t, users: map[string]id.ID{}, clients: map[string]id.ID{}}
 	h.users["ada"], h.users["pete"], h.users["paul"] = h.adminID, h.peteID, h.paul
 	h.addUser("hana", identity.RoleAdmin)
 	h.addClient("carol")
 	h.addClient("dave")
+	if err := checkOptions(h.opts, notSet); err != nil {
+		t.Error(err)
+	}
+	var routes []string
+	for _, r := range h.srv.Routes() {
+		routes = append(routes, r.Pattern)
+	}
 
 	// staff lets admins in, and the owner with one of the logins. The owner of an
 	// engagement is assigned to it.
@@ -136,17 +134,9 @@ func hardenxSpec(t *testing.T, off string) attack.Spec {
 		putEntry:      access.Owner("entry").WithRole("client"),
 		deleteEntry:   access.Owner("entry").WithRole("client"),
 	}
-	routes := []string{route}
-	if off == "" {
-		routes = h.coverage(slices.Sorted(maps.Keys(rules)))
-	} else {
-		rule, ok := rules[route]
-		if !ok {
-			t.Fatalf("%s: the route has no rule", off)
-		}
-		rules = access.Rules{route: rule}
+	if err := checkProofs(proofs, rules); err != nil {
+		t.Error(err)
 	}
-
 	ifMatch := map[string]string{"If-Match": `"{version}"`}
 	staffOwners, clientOwners := []string{"pete", "paul"}, []string{"carol", "dave"}
 	return attack.Spec{
@@ -159,7 +149,9 @@ func hardenxSpec(t *testing.T, off string) attack.Spec {
 			h.beforeMFA("pete"), h.beforeMFA("hana"),
 			onPortal(h.session("carol", "client")), onPortal(h.session("dave", "client")), onPortal(h.beforeMFA("carol")),
 		},
-		Rules: rules,
+		Rules:   rules,
+		LeftOut: leftOut,
+		Trace:   trace,
 		Requests: map[string]attack.Request{
 			postFile: {
 				Query: map[string]string{"filename": "new.txt"},
@@ -188,28 +180,6 @@ type hardenx struct {
 	t       *testing.T
 	users   map[string]id.ID
 	clients map[string]id.ID // by the name of the portal user
-}
-
-// coverage checks that nothing is left out silently, and returns the routes that
-// must have a rule.
-func (h *hardenx) coverage(ruled []string) []string {
-	h.t.Helper()
-	if bad := withoutProof(ruled, proofs, unproven); len(bad) > 0 {
-		h.t.Errorf("give these routes a proof, or a reason in unproven: %v", bad)
-	}
-	if err := checkOptions(h.opts, notSet); err != nil {
-		h.t.Error(err)
-	}
-	all := h.srv.Routes()
-	routes, err := underAttack(all, noRule)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	h.t.Logf("%d of %d routes are attacked; noRule says why the other %d are not:", len(routes), len(all), len(all)-len(routes))
-	for _, name := range slices.Sorted(maps.Keys(noRule)) {
-		h.t.Logf("%s, %d: %s", name, len(noRule[name].routes), noRule[name].why)
-	}
-	return routes
 }
 
 func (h *hardenx) addUser(name string, role identity.Role) {

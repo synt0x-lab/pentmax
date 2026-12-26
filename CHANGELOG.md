@@ -16,8 +16,9 @@ The release workflow publishes the section of a tag as its release notes:
 - The integration tests attack 13 of the 236 routes with
   [gohardenx](https://github.com/synt0x-lab/gohardenx), using ten logins,
   among them API tokens and users before the second factor. No attack
-  succeeded on the complete application. The tests then remove one defence at
-  a time, 17 times in all, and fail if no attack succeeds without it. For the
+  succeeded on the complete application. The tests then remove six defences,
+  one at a time, and fail unless an attack succeeds on every route that the
+  missing defence should hold, 17 pairs of defence and route in all. For the
   other 223 routes, the test lists why it leaves them out. gohardenx is used
   by tests only and is in no published program.
 - A test compares which routes are for admins only with the API contract.

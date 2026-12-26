@@ -38,7 +38,7 @@ A route is a change in the contract, the policies and the handler; see
    `scopedFixtures`.
 3. `TestHardenx` attacks some of the routes with different logins. In
    `internal/server`, either write a rule and a proof for the new route
-   (`hardenx_integration_test.go`), or add it to a group in `noRule`
+   (`hardenx_integration_test.go`), or add it to a group in `leftOut`
    (`hardenx_routes_integration_test.go`). Do that only if the reason of the
    group is true for the new route.
 
@@ -50,12 +50,14 @@ If it fails:
 
 | The output says | What to do |
 |---|---|
-| `BROKEN` in `TestHardenx/complete` | Somebody could do more than the rule allows. Read the rule first. If it is right, repair the application, not the test. If a released version has the problem, follow [SECURITY.md](SECURITY.md). |
-| `has no rule that says who may use it`, `noRule has` | A route is new or gone, or is in `noRule` twice. See step 3. |
+| `no rule that says who may use`, `LeftOut names a route`, `bad LeftOut` | A route is new or gone, or an entry in `leftOut` is wrong. See step 3. |
+| `has a rule, but no proof`, `names no query in Runs` | Complete `proofs` in `hardenx_integration_test.go`. |
+| another `BROKEN` in `TestHardenx/complete` | Somebody could do more than the rule allows. Read the rule first. If it is right, repair the application, not the test. If a released version has the problem, follow [SECURITY.md](SECURITY.md). |
 | `INCONCLUSIVE` … `an allowed actor was turned away` | The policy is stricter than the rule, or the request needs other data. |
-| `UNPROVEN` | The proof shows nothing yet. The message gives the reason. |
+| `did not reach the code in its place`, `no attack reached the code in its place` | A query that the proof names in `Runs` did not run. It may have a new name, or something refuses the request earlier. |
+| another `UNPROVEN` | The proof shows nothing yet. The message gives the reason. |
 | `UNGUARDED` | One defence was removed, and no attack succeeded. Another defence may hold the route too. Find out which, and remove both in the proof. Do not delete the proof. |
-| `has the check … times, want once`, `there is no query` | A query was changed. Adapt `hardenx_off_integration_test.go`, which removes the check. |
+| `has the check … times, want once` | A query was changed. Adapt `hardenx_off_integration_test.go`, which removes the check. |
 | `the stack has no` | Add the new service to `newStackOn`. |
 
 A green run means that these attacks did not succeed. It does not mean that

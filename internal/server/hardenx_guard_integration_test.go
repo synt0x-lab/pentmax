@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/synt0x-lab/gohardenx/access"
+	"github.com/synt0x-lab/gohardenx/attack"
 
 	"github.com/synt0x-lab/pentmax/internal/config"
 	"github.com/synt0x-lab/pentmax/internal/policy"
@@ -38,35 +40,30 @@ func TestHardenxRemovalFindsNothing(t *testing.T) {
 		m[name] = query(name, sql)
 		return m
 	}
-	without := maps.Clone(stored)
-	delete(without, "LockFinding")
 	const scoped = "SELECT 1 FROM engagements e WHERE " + assignmentCheck + "SELECT 1 FROM " + assignmentTable + " a))"
 
 	for _, tt := range []struct {
 		name, defence string
 		queries       map[string]string
-		mustRun       []string
 		want          string
 	}{
-		{"check is gone", "client-scope", with("PortalGetEngagement", "SELECT 1"), []string{"PortalLockVaultEntry"}, "query PortalGetEngagement has the check"},
-		{"check is there twice", "client-scope", with("PortalGetEngagement", clientCheck+" AND "+clientCheck), []string{"PortalLockVaultEntry"}, "2 times, want once"},
-		{"check is part of a name", "finding-in-engagement", with("LockFinding", "SELECT 1 WHERE f.engagement_id = ?"), []string{"LockFinding"}, "part of a longer name"},
-		{"query is gone", "finding-in-engagement", without, []string{"LockFinding", "DeleteFinding"}, "there is no query LockFinding"},
-		{"no query must run", "client-scope", stored, nil, "no query is named"},
-		{"another form of the assignment check", "assignment-scope", with("NewQuery", "SELECT 1 FROM "+assignmentTable+" WHERE user_id = ?"), []string{"GetFinding"}, "query NewQuery has the check"},
-		{"exempt query checks the assignment", "assignment-scope", with("CountAssignments", scoped), []string{"GetFinding"}, "query CountAssignments does not belong"},
-		{"exempt query no longer uses the table", "assignment-scope", with("CountAssignments", "SELECT 1"), []string{"GetFinding"}, "query CountAssignments does not belong"},
+		{"check is gone", "client-scope", with("PortalGetEngagement", "SELECT 1"), "query PortalGetEngagement has the check"},
+		{"check is there twice", "client-scope", with("PortalGetEngagement", clientCheck+" AND "+clientCheck), "2 times, want once"},
+		{"check is part of a name", "finding-in-engagement", with("LockFinding", "SELECT 1 WHERE f.engagement_id = ?"), "part of a longer name"},
+		{"another form of the assignment check", "assignment-scope", with("NewQuery", "SELECT 1 FROM "+assignmentTable+" WHERE user_id = ?"), "query NewQuery has the check"},
+		{"exempt query checks the assignment", "assignment-scope", with("CountAssignments", scoped), "query CountAssignments does not belong"},
+		{"exempt query no longer uses the table", "assignment-scope", with("CountAssignments", "SELECT 1"), "query CountAssignments does not belong"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := weaken(defences[tt.defence], tt.queries, tt.mustRun)
+			_, err := weaken(defences[tt.defence], tt.queries)
 			wantError(t, err, tt.want)
 		})
 	}
 
 	t.Run("no policy matches", func(t *testing.T) {
 		t.Parallel()
-		_, err := weaken(defence{policy: insteadOf(weakPolicy{policy.Admin}, policy.InternalUser)}, nil, nil)
+		_, err := weaken(defence{policy: insteadOf(weakPolicy{policy.Admin}, policy.InternalUser)}, nil)
 		wantError(t, err, "nothing to weaken")
 	})
 	t.Run("exempt query is gone", func(t *testing.T) {
@@ -84,7 +81,7 @@ func TestHardenxRemovalFindsNothing(t *testing.T) {
 func TestHardenxRemovalIsNotWider(t *testing.T) {
 	t.Parallel()
 	stored := storeQueries(t)
-	w, err := weaken(defences["assignment-scope"], stored, []string{"ListSarifFindings"})
+	w, err := weaken(defences["assignment-scope"], stored)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,23 +96,10 @@ func TestHardenxRemovalIsNotWider(t *testing.T) {
 	}
 }
 
-func TestHardenxWithoutProof(t *testing.T) {
-	t.Parallel()
-	routes := []string{"GET /a", "GET /b", "GET /c"}
-	proofs := map[string][]string{"admin-only @ GET /a": nil}
-	reasons := map[string]string{"GET /a": "proven all the same", "GET /b": "", "GET /gone": "no such route"}
-	if got, want := withoutProof(routes, proofs, reasons), []string{"GET /a", "GET /b", "GET /gone", "GET /c"}; !slices.Equal(got, want) {
-		t.Errorf("withoutProof = %v, want %v", got, want)
-	}
-	if got := withoutProof(routes[:2], proofs, map[string]string{"GET /b": "a reason"}); len(got) > 0 {
-		t.Errorf("withoutProof = %v, want none", got)
-	}
-}
-
 // TestHardenxPoliciesInUse is not parallel, because it weakens the route tables.
 func TestHardenxPoliciesInUse(t *testing.T) {
 	routes := func() []Route { return New(config.Default().Server, slog.New(slog.DiscardHandler), Options{}).Routes() }
-	w, err := weaken(defences["admin-only"], nil, nil)
+	w, err := weaken(defences["admin-only"], nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,21 +141,18 @@ func TestHardenxIsNeverParallel(t *testing.T) {
 			t.Error("a parallel test can weaken the shared route tables")
 		}
 	}()
-	newWeakStack(t, weakened{})
+	newWeakStack(t, weakened{}, nil)
 }
 
-func TestHardenxQueryNeverRan(t *testing.T) {
+func TestHardenxQueryIsReplaced(t *testing.T) {
 	t.Parallel()
 	old := query("Sent", "SELECT 1")
-	rw := &rewriter{queries: map[string]string{old: "SELECT 2"}, ran: map[string]bool{}}
+	rw := &rewriter{queries: map[string]string{old: "SELECT 2"}}
 	if got := rw.text(old); got != "SELECT 2" {
 		t.Errorf("text = %q", got)
 	}
 	if got := rw.text("SELECT 3"); got != "SELECT 3" {
 		t.Errorf("text = %q", got)
-	}
-	if got := rw.missed([]string{"Sent", "NeverSent"}); !slices.Equal(got, []string{"NeverSent"}) {
-		t.Errorf("missed = %v", got)
 	}
 }
 
@@ -192,19 +173,17 @@ func TestHardenxPoorDriver(t *testing.T) {
 	wantError(t, err, "lacks an interface")
 }
 
-func TestHardenxRouteLists(t *testing.T) {
+func TestHardenxProofs(t *testing.T) {
 	t.Parallel()
-	routes := []Route{{Pattern: "GET /a"}, {Pattern: "GET /b"}, {Pattern: "GET /c"}}
-	got, err := underAttack(routes, map[string]leftOut{"one": {"a reason", []string{"GET /a"}}, "two": {"a reason", []string{"GET /c"}}})
-	if err != nil || !slices.Equal(got, []string{"GET /b"}) {
-		t.Errorf("underAttack = %v, %v", got, err)
+	rules := access.Rules{"GET /a": access.Public, "GET /b": access.Public}
+	query := attack.Proof{Defence: "client-scope", Routes: []string{"GET /a"}, Runs: []string{"PortalGetEngagement"}}
+	other := attack.Proof{Defence: "admin-only", Routes: []string{"GET /b"}}
+	if err := checkProofs([]attack.Proof{query, other}, rules); err != nil {
+		t.Error(err)
 	}
-	_, err = underAttack(routes, map[string]leftOut{"one": {"a reason", []string{"GET /gone"}}})
-	wantError(t, err, `"GET /gone" under "one"`)
-	_, err = underAttack(routes, map[string]leftOut{"one": {"a reason", []string{"GET /a"}}, "two": {"a reason", []string{"GET /a"}}})
-	wantError(t, err, `"GET /a" under "two"`)
-	_, err = underAttack(routes, map[string]leftOut{"one": {"", []string{"GET /a"}}})
-	wantError(t, err, `no reason for "one"`)
+	wantError(t, checkProofs([]attack.Proof{query}, rules), "GET /b has a rule, but no proof")
+	query.Runs = nil
+	wantError(t, checkProofs([]attack.Proof{query, other}, rules), "names no query in Runs")
 }
 
 func TestHardenxOptions(t *testing.T) {

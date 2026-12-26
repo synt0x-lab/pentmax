@@ -4,24 +4,18 @@ package server
 
 import (
 	"fmt"
-	"maps"
 	"reflect"
-	"slices"
+
+	"github.com/synt0x-lab/gohardenx/attack"
 )
 
-// leftOut is a group of routes without a rule.
-type leftOut struct {
-	why    string
-	routes []string
-}
-
-// noRule lists the routes that the attack leaves out on purpose, and why: another
+// leftOut lists the routes that the attack leaves out on purpose, and why: another
 // test already checks who gets at which object there, or there is no object of
 // somebody else.
-var noRule = map[string]leftOut{
-	"client portal": {
-		why: "TestPortalRoutesOnTheRealStack sends own, foreign and missing IDs, also mixed.",
-		routes: []string{
+var leftOut = []attack.LeftOut{
+	{ // client portal
+		Reason: "TestPortalRoutesOnTheRealStack sends own, foreign and missing IDs, also mixed.",
+		Routes: []string{
 			"GET /api/portal/engagements/{engagementId}/findings",
 			"GET /api/portal/engagements/{engagementId}/findings/{findingId}",
 			"GET /api/portal/engagements/{engagementId}/questionnaires",
@@ -38,15 +32,15 @@ var noRule = map[string]leftOut{
 			"PUT /api/portal/engagements/{engagementId}/questionnaires/{questionnaireId}/answers",
 		},
 	},
-	"client portal, list": {
-		why: "TestPortalRoutesOnTheRealStack wants only the engagements of the own client.",
-		routes: []string{
+	{ // client portal, list
+		Reason: "TestPortalRoutesOnTheRealStack wants only the engagements of the own client.",
+		Routes: []string{
 			"GET /api/portal/engagements",
 		},
 	},
-	"secrets and files": {
-		why: "TestScopedRoutesOnTheRealStack sends own, foreign and missing IDs, also mixed.",
-		routes: []string{
+	{ // secrets and files
+		Reason: "TestScopedRoutesOnTheRealStack sends own, foreign and missing IDs, also mixed.",
+		Routes: []string{
 			"DELETE /api/internal/engagements/{id}/authorizations/{authorizationId}",
 			"DELETE /api/internal/engagements/{id}/authorizations/{authorizationId}/documents/{fileId}",
 			"DELETE /api/internal/engagements/{id}/findings/{findingId}/evidence/{evidenceId}",
@@ -70,9 +64,9 @@ var noRule = map[string]leftOut{
 			"PUT /api/internal/engagements/{id}/vault/{entryId}",
 		},
 	},
-	"findings": {
-		why: "TestScopedRoutesOnTheRealStack sends own, foreign and missing IDs, also mixed.",
-		routes: []string{
+	{ // findings
+		Reason: "TestScopedRoutesOnTheRealStack sends own, foreign and missing IDs, also mixed.",
+		Routes: []string{
 			"DELETE /api/internal/engagements/{id}/findings/{findingId}/comments/{commentId}",
 			"GET /api/internal/engagements/{id}/findings",
 			"GET /api/internal/engagements/{id}/findings/{findingId}/comments",
@@ -86,9 +80,9 @@ var noRule = map[string]leftOut{
 			"POST /api/internal/engagements/{id}/findings/{findingId}/template",
 		},
 	},
-	"reports and retests": {
-		why: "TestScopedRoutesOnTheRealStack sends own, foreign and missing IDs, also mixed.",
-		routes: []string{
+	{ // reports and retests
+		Reason: "TestScopedRoutesOnTheRealStack sends own, foreign and missing IDs, also mixed.",
+		Routes: []string{
 			"DELETE /api/internal/engagements/{id}/reports/{reportId}",
 			"DELETE /api/internal/engagements/{id}/retests/{retestId}/findings/{findingId}/evidence/{evidenceId}",
 			"GET /api/internal/engagements/{id}/report-summary",
@@ -118,9 +112,9 @@ var noRule = map[string]leftOut{
 			"PUT /api/internal/engagements/{id}/retests/{retestId}/findings/{findingId}/evidence/{evidenceId}",
 		},
 	},
-	"work on an engagement": {
-		why: "TestScopedRoutesOnTheRealStack sends own, foreign and missing IDs, also mixed.",
-		routes: []string{
+	{ // work on an engagement
+		Reason: "TestScopedRoutesOnTheRealStack sends own, foreign and missing IDs, also mixed.",
+		Routes: []string{
 			"DELETE /api/internal/engagements/{id}/checklists/{checklistId}",
 			"DELETE /api/internal/engagements/{id}/emergency-contacts/{contactId}",
 			"DELETE /api/internal/engagements/{id}/imports/{importId}",
@@ -156,28 +150,28 @@ var noRule = map[string]leftOut{
 			"PUT /api/internal/engagements/{id}/testing-windows/{windowId}",
 		},
 	},
-	"one client": {
-		why: "TestScopedRoutesOnTheRealStack sends own, foreign and missing IDs.",
-		routes: []string{
+	{ // one client
+		Reason: "TestScopedRoutesOnTheRealStack sends own, foreign and missing IDs.",
+		Routes: []string{
 			"GET /api/internal/clients/{id}",
 		},
 	},
-	"lists": {
-		why: "TestPentestersSeeOnlyAssignedEngagements wants only assigned engagements and their clients.",
-		routes: []string{
+	{ // lists
+		Reason: "TestPentestersSeeOnlyAssignedEngagements wants only assigned engagements and their clients.",
+		Routes: []string{
 			"GET /api/internal/clients",
 			"GET /api/internal/engagements",
 		},
 	},
-	"search": {
-		why: "TestSearchStaysInScope searches for objects of other engagements.",
-		routes: []string{
+	{ // search
+		Reason: "TestSearchStaysInScope searches for objects of other engagements.",
+		Routes: []string{
 			"POST /api/internal/search",
 		},
 	},
-	"administration": {
-		why: "Admins may use every object. TestAdminRoutesMatchContract and TestAuthorizationMatrix check that nobody else gets in.",
-		routes: []string{
+	{ // administration
+		Reason: "Admins may use every object. TestAdminRoutesMatchContract and TestAuthorizationMatrix check that nobody else gets in.",
+		Routes: []string{
 			"DELETE /api/internal/clients/{id}",
 			"DELETE /api/internal/clients/{id}/contacts/{contactId}",
 			"DELETE /api/internal/clients/{id}/contacts/{contactId}/invitation",
@@ -205,9 +199,9 @@ var noRule = map[string]leftOut{
 			"PUT /api/internal/users/{id}/password",
 		},
 	},
-	"shared libraries": {
-		why: "The templates belong to nobody. TestAuthorizationMatrix checks who gets in, and TestAdminRoutesMatchContract which routes are for admins.",
-		routes: []string{
+	{ // shared libraries
+		Reason: "The templates belong to nobody. TestAuthorizationMatrix checks who gets in, and TestAdminRoutesMatchContract which routes are for admins.",
+		Routes: []string{
 			"DELETE /api/internal/checklist-templates/{templateId}",
 			"DELETE /api/internal/library/templates/{templateId}",
 			"DELETE /api/internal/library/templates/{templateId}/translations/{locale}",
@@ -237,9 +231,9 @@ var noRule = map[string]leftOut{
 			"PUT /api/internal/questionnaire-templates/{templateId}",
 		},
 	},
-	"system": {
-		why: "There are no objects of users. TestAuthorizationMatrix checks who gets in, and TestAdminRoutesMatchContract which routes are for admins.",
-		routes: []string{
+	{ // system
+		Reason: "There are no objects of users. TestAuthorizationMatrix checks who gets in, and TestAdminRoutesMatchContract which routes are for admins.",
+		Routes: []string{
 			"GET /api/internal/cwe",
 			"GET /api/internal/report-locales",
 			"GET /api/internal/settings",
@@ -254,23 +248,23 @@ var noRule = map[string]leftOut{
 			"PUT /api/internal/settings",
 		},
 	},
-	"own security keys": {
-		why: "TestManageFactors tries to remove the key of another user.",
-		routes: []string{
+	{ // own security keys
+		Reason: "TestManageFactors tries to remove the key of another user.",
+		Routes: []string{
 			"DELETE /api/internal/session/mfa/webauthn/credentials/{credentialId}",
 			"DELETE /api/portal/session/mfa/webauthn/credentials/{credentialId}",
 		},
 	},
-	"own tokens": {
-		why: "TestTokensAreTheirOwners lists and revokes the tokens of another user.",
-		routes: []string{
+	{ // own tokens
+		Reason: "TestTokensAreTheirOwners lists and revokes the tokens of another user.",
+		Routes: []string{
 			"DELETE /api/internal/session/tokens/{tokenId}",
 			"GET /api/internal/session/tokens",
 		},
 	},
-	"own account": {
-		why: "These take no ID: they work on the user who is signed in. TestAuthorizationMatrix checks which logins get in.",
-		routes: []string{
+	{ // own account
+		Reason: "These take no ID: they work on the user who is signed in. TestAuthorizationMatrix checks which logins get in.",
+		Routes: []string{
 			"GET /api/portal/session",
 			"DELETE /api/internal/session/mfa/totp",
 			"DELETE /api/portal/session/mfa/totp",
@@ -294,9 +288,9 @@ var noRule = map[string]leftOut{
 			"PUT /api/portal/session/password",
 		},
 	},
-	"unfinished sign-in, unknown paths": {
-		why: "These take no ID. TestAuthorizationMatrix checks which logins get in.",
-		routes: []string{
+	{ // unfinished sign-in, unknown paths
+		Reason: "These take no ID. TestAuthorizationMatrix checks which logins get in.",
+		Routes: []string{
 			"/api/internal/",
 			"/api/portal/",
 			"POST /api/internal/session/mfa/verify",
@@ -305,9 +299,9 @@ var noRule = map[string]leftOut{
 			"POST /api/portal/session/mfa/webauthn/assertion-options",
 		},
 	},
-	"public": {
-		why: "Everybody may call these: pages, health checks, signing out, and signing in, where a password or a one-time link decides. TestDenyByDefault has the list of them.",
-		routes: []string{
+	{ // public
+		Reason: "Everybody may call these: pages, health checks, signing out, and signing in, where a password or a one-time link decides. TestDenyByDefault has the list of them.",
+		Routes: []string{
 			"/ (fallback)",
 			"DELETE /api/internal/session",
 			"DELETE /api/portal/session",
@@ -327,29 +321,6 @@ var noRule = map[string]leftOut{
 			"POST /api/portal/session",
 		},
 	},
-}
-
-// underAttack returns the routes of the server without those in the groups. gohardenx
-// gets the result as the list of all routes. So it fails by itself when a route is
-// new, or has a rule and is in a group as well. This function adds the mistakes in
-// the groups that gohardenx cannot see.
-func underAttack(routes []Route, groups map[string]leftOut) ([]string, error) {
-	left := map[string]bool{}
-	for _, r := range routes {
-		left[r.Pattern] = true
-	}
-	for _, name := range slices.Sorted(maps.Keys(groups)) {
-		if groups[name].why == "" {
-			return nil, fmt.Errorf("noRule gives no reason for %q", name)
-		}
-		for _, pattern := range groups[name].routes {
-			if !left[pattern] {
-				return nil, fmt.Errorf("noRule has %q under %q, but the server has no such route, or it is there twice", pattern, name)
-			}
-			delete(left, pattern)
-		}
-	}
-	return slices.Sorted(maps.Keys(left)), nil
 }
 
 // notSet lists the fields of Options that the stack leaves empty. A service must
