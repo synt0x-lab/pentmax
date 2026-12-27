@@ -40,7 +40,8 @@ A route is a change in the contract, the policies and the handler; see
    `internal/server`, either write a rule and a proof for the new route
    (`hardenx_integration_test.go`), or add it to a group in `leftOut`
    (`hardenx_routes_integration_test.go`). Do that only if the reason of the
-   group is true for the new route.
+   group is true for the new route. If the route signs somebody in or ends
+   logins, look at `endings` in `hardenx_login_integration_test.go` too.
 
 `TestHardenx` needs Docker:
 
@@ -51,13 +52,16 @@ If it fails:
 | The output says | What to do |
 |---|---|
 | `no rule that says who may use`, `LeftOut names a route`, `bad LeftOut` | A route is new or gone, or an entry in `leftOut` is wrong. See step 3. |
-| `has a rule, but no proof`, `names no query in Runs` | Complete `proofs` in `hardenx_integration_test.go`. |
+| `but no Proof names`, `reached code that the Proof does not name` | Complete `proofs` in `hardenx_integration_test.go`. |
+| `BROKEN` with `GHX-SESSION` or `GHX-LOGIN` | A login did not end, it kept a session ID from before, or the answer tells whether an account exists. `endings` in `hardenx_login_integration_test.go` says what must end a login. If that is right, repair the application, not the test. If a released version has the problem, follow [SECURITY.md](SECURITY.md). |
 | another `BROKEN` in `TestHardenx/complete` | Somebody could do more than the rule allows. Read the rule first. If it is right, repair the application, not the test. If a released version has the problem, follow [SECURITY.md](SECURITY.md). |
 | `INCONCLUSIVE` … `an allowed actor was turned away` | The policy is stricter than the rule, or the request needs other data. |
 | `did not reach the code in its place`, `no attack reached the code in its place` | A query that the proof names in `Runs` did not run. It may have a new name, or something refuses the request earlier. |
+| `INCONCLUSIVE` … `the form has a rate limit` | The attacks sign in more often than the limit in `newWeakStack` allows. Raise it there. |
 | another `UNPROVEN` | The proof shows nothing yet. The message gives the reason. |
 | `UNGUARDED` | One defence was removed, and no attack succeeded. Another defence may hold the route too. Find out which, and remove both in the proof. Do not delete the proof. |
 | `has the check … times, want once` | A query was changed. Adapt `hardenx_off_integration_test.go`, which removes the check. |
+| `the database never accepted New of` | The query without the check is not valid. Repair it in the same file. |
 | `the stack has no` | Add the new service to `newStackOn`. |
 
 A green run means that these attacks did not succeed. It does not mean that

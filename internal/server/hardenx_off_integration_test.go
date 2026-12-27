@@ -3,10 +3,6 @@
 package server
 
 import (
-	"context"
-	"database/sql"
-	"database/sql/driver"
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -17,8 +13,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
+	"time"
 
 	"github.com/synt0x-lab/gohardenx/attack"
 
@@ -30,12 +26,16 @@ import (
 // Nothing in the real program can switch a defence off. A removal that finds nothing
 // to remove is always an error, never a silent success.
 
-// defence says how one defence is taken out. One of the two functions is set.
+// defence says how one defence is taken out. One of the functions is set.
 type defence struct {
 	// policy returns what replaces a policy in the route tables, or nil to keep it.
 	policy func(policy.Policy) policy.Policy
 	// query returns the text that replaces a query, or "" to keep it.
 	query func(name, query string) (string, error)
+	// options replaces a service with a faulty one.
+	options func(*Options)
+	// handler returns the application of the stack with a fault around it.
+	handler func(*stack, http.Handler) http.Handler
 }
 
 const (
@@ -99,6 +99,11 @@ var defences = map[string]defence{
 		}
 		return stepBlind{p}
 	}},
+	// The faults are in hardenx_login_integration_test.go.
+	"fresh-session": {options: func(o *Options) { o.Sessions = &cachedSessions{SessionAuthenticator: o.Sessions} }},
+	"fresh-token":   {options: func(o *Options) { o.Tokens = &cachedTokens{TokenAdmin: o.Tokens} }},
+	"new-session":   {handler: keepSession},
+	"same-answer":   {handler: tellAccounts},
 }
 
 // insteadOf compares names, because comparing some of the policies panics.
@@ -138,8 +143,10 @@ func replaceOnce(query, old, weaker string) (string, error) {
 // weakened is what a stack is built with to lack one defence. The zero value is
 // the complete application.
 type weakened struct {
-	queries  map[string]string        // query to its replacement
+	queries  []attack.Query
 	policies map[string]policy.Policy // route to its replacement
+	options  func(*Options)
+	handler  func(*stack, http.Handler) http.Handler
 }
 
 // weakPolicy has a name that shows in Server.Routes.
@@ -151,7 +158,7 @@ func (p weakPolicy) Name() string { return weakPrefix + p.Policy.Name() }
 
 // weaken takes d out of the given queries, by name, and of the route tables.
 func weaken(d defence, queries map[string]string) (weakened, error) {
-	w := weakened{queries: map[string]string{}, policies: map[string]policy.Policy{}}
+	w := weakened{policies: map[string]policy.Policy{}, options: d.options, handler: d.handler}
 	if d.query != nil {
 		for name, query := range queries {
 			q, err := d.query(name, query)
@@ -159,7 +166,7 @@ func weaken(d defence, queries map[string]string) (weakened, error) {
 				return w, fmt.Errorf("query %s %w", name, err)
 			}
 			if q != "" {
-				w.queries[query] = q
+				w.queries = append(w.queries, attack.Query{Name: name, Old: query, New: q})
 			}
 		}
 	}
@@ -172,7 +179,7 @@ func weaken(d defence, queries map[string]string) (weakened, error) {
 			}
 		}
 	}
-	if len(w.queries)+len(w.policies) == 0 {
+	if len(w.queries)+len(w.policies) == 0 && w.options == nil && w.handler == nil {
 		return w, fmt.Errorf("there is nothing to weaken")
 	}
 	return w, nil
@@ -212,21 +219,33 @@ func (w weakened) inUse(routes []Route) error {
 	return nil
 }
 
-// newWeakStack builds the stack with w. Its database pool always goes through the
-// rewriter, so the attacks on the complete application test that as well.
-func newWeakStack(t *testing.T, w weakened, trace *attack.Trace) *stack {
+// newWeakStack builds the stack with w, and its handler.
+func newWeakStack(t *testing.T, w weakened, trace *attack.Trace) (*stack, http.Handler) {
 	t.Helper()
 	// The route tables are shared. No parallel test runs beside a test that is not
 	// parallel, and Setenv panics in one that is.
 	t.Setenv("PENTMAX_TEST_WEAKENED", "1")
-	rw := &rewriter{queries: w.queries, trace: trace}
-	pool := rw.wrap(t, mysqlServer.AppDB(t))
+	pool := mysqlServer.AppDB(t)
+	if len(w.queries) > 0 {
+		pool = attack.ReplaceQueries(t, pool, trace, w.queries...)
+	}
 	var s *stack
-	w.during(func() { s = newStackOn(t, pool) })
+	w.during(func() {
+		s = newStackOn(t, pool, func(o *Options) {
+			// The attacks sign in more often than one address may.
+			o.LoginRate = LoginRate{Limit: 1000, Window: time.Minute}
+			if w.options != nil {
+				w.options(o)
+			}
+		})
+	})
 	if err := w.inUse(s.srv.Routes()); err != nil {
 		t.Fatal(err)
 	}
-	return s
+	if w.handler != nil {
+		return s, w.handler(s, s.srv.Handler())
+	}
+	return s, s.srv.Handler()
 }
 
 var queryNameLine = regexp.MustCompile(`^-- name: (\w+) :\w+\n`)
@@ -259,106 +278,4 @@ func storeQueries(t *testing.T) map[string]string {
 		})
 	}
 	return out
-}
-
-// rewriter replaces whole queries on their way to the database driver.
-type rewriter struct {
-	queries map[string]string
-	trace   *attack.Trace // gets the names of the replaced queries that were sent
-}
-
-func (rw *rewriter) text(query string) string {
-	weaker, ok := rw.queries[query]
-	if !ok {
-		return query
-	}
-	rw.trace.Ran(queryNameLine.FindStringSubmatch(query)[1])
-	return weaker
-}
-
-// wrap returns a pool that uses the connections of pool, so they have the settings
-// of db.Open.
-func (rw *rewriter) wrap(t *testing.T, pool *sql.DB) *sql.DB {
-	t.Helper()
-	out := sql.OpenDB(connector{rw, pool})
-	out.SetMaxOpenConns(pool.Stats().MaxOpenConnections)
-	t.Cleanup(func() { _ = out.Close() })
-	return out
-}
-
-type connector struct {
-	rw   *rewriter
-	pool *sql.DB
-}
-
-func (c connector) Driver() driver.Driver { return c.pool.Driver() }
-
-// driverConn is everything that database/sql looks for in the connections of the
-// MySQL driver. Without one of them it would work in another way than in the real
-// program, so Connect fails then.
-type driverConn interface {
-	driver.Conn
-	driver.ConnBeginTx
-	driver.ConnPrepareContext
-	driver.ExecerContext
-	driver.NamedValueChecker
-	driver.Pinger
-	driver.QueryerContext
-	driver.SessionResetter
-	driver.Validator
-}
-
-// Connect borrows a connection until Close. The connection may be used only while
-// the function given to Raw runs, so that function waits for Close.
-func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
-	conn, err := c.pool.Conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	lent, closed, ended := make(chan driverConn), make(chan struct{}), make(chan error, 1)
-	go func() {
-		err := conn.Raw(func(dc any) error {
-			full, ok := dc.(driverConn)
-			if !ok {
-				return fmt.Errorf("%T lacks an interface that the wrapper passes on", dc)
-			}
-			lent <- full
-			<-closed
-			return driver.ErrBadConn // do not use this connection again
-		})
-		_ = conn.Close()
-		ended <- err
-	}()
-	select {
-	case full := <-lent:
-		return &rewritingConn{full, c.rw, sync.OnceValue(func() error {
-			close(closed)
-			if err := <-ended; !errors.Is(err, driver.ErrBadConn) {
-				return err
-			}
-			return nil
-		})}, nil
-	case err := <-ended:
-		return nil, err
-	}
-}
-
-type rewritingConn struct {
-	driverConn
-	rw      *rewriter
-	release func() error
-}
-
-func (c *rewritingConn) Close() error { return c.release() }
-
-func (c *rewritingConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
-	return c.driverConn.PrepareContext(ctx, c.rw.text(query))
-}
-
-func (c *rewritingConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	return c.driverConn.ExecContext(ctx, c.rw.text(query), args)
-}
-
-func (c *rewritingConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	return c.driverConn.QueryContext(ctx, c.rw.text(query), args)
 }

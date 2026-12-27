@@ -206,7 +206,7 @@ can be reproduced locally with the same command:
 | `task compose:up`, `task compose:verify` | start the prod stack and verify non-root, read-only, capabilities, networks and HTTPS |
 
 One [integration test](internal/server/hardenx_integration_test.go) attacks
-some of the routes of Pentmax with
+some of the routes of Pentmax, and the login, with
 [gohardenx](https://github.com/synt0x-lab/gohardenx). A green run does not
 prove that Pentmax is secure.
 

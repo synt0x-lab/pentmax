@@ -13,14 +13,21 @@ The release workflow publishes the section of a tag as its release notes:
 
 ### Security
 
-- The integration tests attack 13 of the 236 routes with
+- The integration tests attack 14 of the 236 routes with
   [gohardenx](https://github.com/synt0x-lab/gohardenx), using ten logins,
-  among them API tokens and users before the second factor. No attack
-  succeeded on the complete application. The tests then remove six defences,
-  one at a time, and fail unless an attack succeeds on every route that the
-  missing defence should hold, 17 pairs of defence and route in all. For the
-  other 223 routes, the test lists why it leaves them out. gohardenx is used
-  by tests only and is in no published program.
+  among them API tokens and users before the second factor. For the other
+  222 routes, the test lists why it leaves them out.
+- Nine of these 222 routes are used to attack the login itself, in the
+  application and on the portal. A session must end when the user signs out.
+  When an admin deactivates the account, all its sessions and API tokens must
+  end. When a user changes the password, all other sessions and all API
+  tokens of the user must end. An admin who becomes a pentester must no
+  longer open a page for admins. Signing in must give a new session ID, and
+  the answer must not tell whether an account exists.
+- No attack succeeded on the complete application. The tests then remove ten
+  defences, one at a time, and fail unless an attack succeeds on every route
+  that the missing defence should hold, 32 pairs of defence and route in all.
+  gohardenx is used by tests only and is in no published program.
 - A test compares which routes are for admins only with the API contract.
 
 ## [0.3.0] - 2026-12-23

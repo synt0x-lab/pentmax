@@ -3,10 +3,9 @@
 package server
 
 import (
+	"database/sql"
 	"fmt"
-	"maps"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +35,21 @@ const (
 	getVault      = "GET /api/portal/engagements/{engagementId}/vault"
 	putEntry      = "PUT /api/portal/engagements/{engagementId}/vault/{entryId}"
 	deleteEntry   = "DELETE /api/portal/engagements/{engagementId}/vault/{entryId}"
+	getRetention  = "GET /api/internal/system/retention"
+)
+
+// The routes of the login. Only the attacks in Spec.Sessions and those with
+// Request.AccountIn use them.
+const (
+	signIn           = "POST /api/internal/session"
+	getSession       = "GET /api/internal/session"
+	signOut          = "DELETE /api/internal/session"
+	endOthers        = "PUT /api/internal/session/password"
+	portalSignIn     = "POST /api/portal/session"
+	getPortalSession = "GET /api/portal/session"
+	portalSignOut    = "DELETE /api/portal/session"
+	portalEndOthers  = "PUT /api/portal/session/password"
+	listEngagements  = "GET /api/internal/engagements" // shows whether an API token works
 )
 
 // proofs says which defence holds which routes. Without the defence, an attack must
@@ -54,35 +68,22 @@ var proofs = []attack.Proof{
 	{Defence: "client-scope", Routes: []string{getVault}, Runs: []string{"PortalGetEngagement", "PortalListVaultEntries"}},
 	{Defence: "client-scope", Routes: []string{putEntry, deleteEntry}, Runs: []string{"PortalLockVaultEntry"}},
 
-	{Defence: "admin-only", Routes: []string{getUsers, patchUser}},
-	{Defence: "mfa-step", Routes: []string{getUsers, patchUser}},
+	{Defence: "admin-only", Routes: []string{getUsers, patchUser, getRetention}},
+	{Defence: "mfa-step", Routes: []string{getUsers, patchUser, getRetention}},
 	{Defence: "token-scope", Routes: []string{putFinding}},
+
+	{Defence: "fresh-session", Routes: []string{
+		signOut, endOthers, getSession, getRetention, portalSignOut, portalEndOthers, getPortalSession,
+	}},
+	{Defence: "fresh-token", Routes: []string{listEngagements, endOthers}},
+	{Defence: "new-session", Routes: []string{signIn, portalSignIn}},
+	{Defence: "same-answer", Routes: []string{signIn, portalSignIn}},
 }
 
 // TestHardenx attacks the complete application, and then each route again without
 // each defence that holds it.
 func TestHardenx(t *testing.T) {
 	attack.ProveRoutes(t, hardenxSpec, proofs...)
-}
-
-// checkProofs finds two mistakes that gohardenx only mentions in a green run: a route
-// with a rule and without a proof, and weakened queries that no proof asks for.
-func checkProofs(proofs []attack.Proof, rules access.Rules) error {
-	proven := map[string]bool{}
-	for _, p := range proofs {
-		if defences[p.Defence].query != nil && len(p.Runs) == 0 {
-			return fmt.Errorf("the proof of %s on %v names no query in Runs", p.Defence, p.Routes)
-		}
-		for _, route := range p.Routes {
-			proven[route] = true
-		}
-	}
-	for _, route := range slices.Sorted(maps.Keys(rules)) {
-		if !proven[route] {
-			return fmt.Errorf("%s has a rule, but no proof", route)
-		}
-	}
-	return nil
 }
 
 // hardenxSpec describes the application to gohardenx. The parameter off is empty or
@@ -101,7 +102,8 @@ func hardenxSpec(t *testing.T, off string) attack.Spec {
 		}
 	}
 	trace := &attack.Trace{}
-	h := &hardenx{stack: newWeakStack(t, w, trace), t: t, users: map[string]id.ID{}, clients: map[string]id.ID{}}
+	s, target := newWeakStack(t, w, trace)
+	h := &hardenx{stack: s, t: t, password: hashPassword(t), users: map[string]id.ID{}, clients: map[string]id.ID{}}
 	h.users["ada"], h.users["pete"], h.users["paul"] = h.adminID, h.peteID, h.paul
 	h.addUser("hana", identity.RoleAdmin)
 	h.addClient("carol")
@@ -133,25 +135,24 @@ func hardenxSpec(t *testing.T, off string) attack.Spec {
 		getVault:      access.Owner("entry").WithRole("client"),
 		putEntry:      access.Owner("entry").WithRole("client"),
 		deleteEntry:   access.Owner("entry").WithRole("client"),
-	}
-	if err := checkProofs(proofs, rules); err != nil {
-		t.Error(err)
+		getRetention:  access.Roles("admin"),
 	}
 	ifMatch := map[string]string{"If-Match": `"{version}"`}
 	staffOwners, clientOwners := []string{"pete", "paul"}, []string{"carol", "dave"}
 	return attack.Spec{
-		Target:     attack.Handler(h.srv.Handler()),
+		Target:     attack.Handler(target),
 		Routes:     routes,
-		LoginCheck: "GET /api/internal/session",
+		LoginCheck: getSession,
 		Actors: []attack.Actor{
 			h.session("ada", "admin"), h.session("pete", "pentester"), h.session("paul", "pentester"),
 			h.token("pete", "read"), h.token("pete", "write"),
 			h.beforeMFA("pete"), h.beforeMFA("hana"),
 			onPortal(h.session("carol", "client")), onPortal(h.session("dave", "client")), onPortal(h.beforeMFA("carol")),
 		},
-		Rules:   rules,
-		LeftOut: leftOut,
-		Trace:   trace,
+		Rules:    rules,
+		LeftOut:  leftOut,
+		Trace:    trace,
+		Sessions: h.endings(),
 		Requests: map[string]attack.Request{
 			postFile: {
 				Query: map[string]string{"filename": "new.txt"},
@@ -162,6 +163,10 @@ func hardenxSpec(t *testing.T, off string) attack.Spec {
 			patchUser:     {Body: attack.JSON(map[string]string{"display_name": attack.Marker})},
 			putEntry:      {Header: ifMatch, Body: attack.JSON(map[string]string{"label": attack.Marker, "kind": "password"})},
 			deleteEntry:   {Header: ifMatch},
+			getRetention:  {Shows: `"evidence_days":`},
+
+			signIn: signInAs("hana"), portalSignIn: signInAs("carol"),
+			endOthers: changePassword, portalEndOthers: changePassword,
 		},
 		Objects: map[string]attack.Object{
 			"engagement": {New: h.newEngagement, Missing: h.missing("id"), Read: getEngagement, Owners: staffOwners},
@@ -177,16 +182,17 @@ func hardenxSpec(t *testing.T, off string) attack.Spec {
 // hardenx is a stack and the users and clients that take part in the attack.
 type hardenx struct {
 	*stack
-	t       *testing.T
-	users   map[string]id.ID
-	clients map[string]id.ID // by the name of the portal user
+	t        *testing.T
+	password sql.NullString // hash of hardenxPassword, which every added user has
+	users    map[string]id.ID
+	clients  map[string]id.ID // by the name of the portal user
 }
 
 func (h *hardenx) addUser(name string, role identity.Role) {
 	h.t.Helper()
 	uid := mustNewID(h.t)
 	if err := store.New(h.db).CreateUser(h.t.Context(), store.CreateUserParams{
-		ID: uid, Email: name + "@example.test", DisplayName: name, Role: string(role),
+		ID: uid, Email: name + "@example.test", DisplayName: name, Role: string(role), PasswordHash: h.password,
 	}); err != nil {
 		h.t.Fatal(err)
 	}
@@ -242,7 +248,7 @@ func (h *hardenx) token(user, scope string) attack.Actor {
 	_, secret := h.newToken(h.t, s, scope)
 	return attack.Actor{
 		Name: user + " (" + scope + " token)", User: user, Role: scope + " token",
-		LoginCheck: "GET /api/internal/engagements", Sees: sees,
+		LoginCheck: listEngagements, Sees: sees,
 		Login: func() (attack.Auth, error) {
 			return func(r *http.Request) error { r.Header.Set("Authorization", "Bearer "+secret); return nil }, nil
 		},
@@ -250,7 +256,7 @@ func (h *hardenx) token(user, scope string) attack.Actor {
 }
 
 func onPortal(a attack.Actor) attack.Actor {
-	a.LoginCheck = "GET /api/portal/session"
+	a.LoginCheck = getPortalSession
 	return a
 }
 

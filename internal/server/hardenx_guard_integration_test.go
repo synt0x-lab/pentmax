@@ -3,16 +3,13 @@
 package server
 
 import (
-	"context"
-	"database/sql"
-	"database/sql/driver"
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/synt0x-lab/gohardenx/access"
 	"github.com/synt0x-lab/gohardenx/attack"
 
 	"github.com/synt0x-lab/pentmax/internal/config"
@@ -85,13 +82,13 @@ func TestHardenxRemovalIsNotWider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := w.queries[stored["ListSarifFindings"]]
-	if !strings.Contains(got, "AND (CAST(? AS UNSIGNED) = 1 OR f.status = 'final')") {
-		t.Errorf("the choice of drafts is weakened too:\n%s", got)
+	i := slices.IndexFunc(w.queries, func(q attack.Query) bool { return q.Name == "ListSarifFindings" })
+	if i < 0 || !strings.Contains(w.queries[i].New, "AND (CAST(? AS UNSIGNED) = 1 OR f.status = 'final')") {
+		t.Error("ListSarifFindings is not weakened, or its choice of drafts is weakened too")
 	}
-	for old, weaker := range w.queries {
-		if strings.Count(old, "?") != strings.Count(weaker, "?") {
-			t.Errorf("the weakened query has other placeholders:\n%s", weaker)
+	for _, q := range w.queries {
+		if strings.Count(q.Old, "?") != strings.Count(q.New, "?") {
+			t.Errorf("the weakened query has other placeholders:\n%s", q.New)
 		}
 	}
 }
@@ -142,48 +139,6 @@ func TestHardenxIsNeverParallel(t *testing.T) {
 		}
 	}()
 	newWeakStack(t, weakened{}, nil)
-}
-
-func TestHardenxQueryIsReplaced(t *testing.T) {
-	t.Parallel()
-	old := query("Sent", "SELECT 1")
-	rw := &rewriter{queries: map[string]string{old: "SELECT 2"}}
-	if got := rw.text(old); got != "SELECT 2" {
-		t.Errorf("text = %q", got)
-	}
-	if got := rw.text("SELECT 3"); got != "SELECT 3" {
-		t.Errorf("text = %q", got)
-	}
-}
-
-// poorConnector gives connections without the optional interfaces.
-type poorConnector struct{}
-
-type poorConn struct{ driver.Conn }
-
-func (poorConnector) Connect(context.Context) (driver.Conn, error) { return poorConn{}, nil }
-func (poorConnector) Driver() driver.Driver                        { return nil }
-func (poorConn) Close() error                                      { return nil }
-
-func TestHardenxPoorDriver(t *testing.T) {
-	t.Parallel()
-	pool := sql.OpenDB(poorConnector{})
-	t.Cleanup(func() { _ = pool.Close() })
-	_, err := connector{&rewriter{}, pool}.Connect(t.Context())
-	wantError(t, err, "lacks an interface")
-}
-
-func TestHardenxProofs(t *testing.T) {
-	t.Parallel()
-	rules := access.Rules{"GET /a": access.Public, "GET /b": access.Public}
-	query := attack.Proof{Defence: "client-scope", Routes: []string{"GET /a"}, Runs: []string{"PortalGetEngagement"}}
-	other := attack.Proof{Defence: "admin-only", Routes: []string{"GET /b"}}
-	if err := checkProofs([]attack.Proof{query, other}, rules); err != nil {
-		t.Error(err)
-	}
-	wantError(t, checkProofs([]attack.Proof{query}, rules), "GET /b has a rule, but no proof")
-	query.Runs = nil
-	wantError(t, checkProofs([]attack.Proof{query, other}, rules), "names no query in Runs")
 }
 
 func TestHardenxOptions(t *testing.T) {

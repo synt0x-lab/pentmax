@@ -137,8 +137,9 @@ func newStack(t *testing.T) *stack {
 	return newStackOn(t, mysqlServer.AppDB(t))
 }
 
-// newStackOn is newStack with the given pool of an empty, migrated schema.
-func newStackOn(t *testing.T, pool *sql.DB) *stack {
+// newStackOn is newStack with the given pool of an empty, migrated schema, and
+// with changed options of the server.
+func newStackOn(t *testing.T, pool *sql.DB, change ...func(*Options)) *stack {
 	t.Helper()
 	rec := audittest.New(t, pool, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	backend, err := storage.OpenVolume(filepath.Join(t.TempDir(), "files"))
@@ -158,7 +159,15 @@ func newStackOn(t *testing.T, pool *sql.DB) *stack {
 	})
 	sessions := session.NewManager(pool, session.Config{IdleTimeout: 3600e9, AbsoluteTimeout: 7200e9}, nil)
 	s := &stack{db: pool, sessions: sessions}
-	authn := auth.NewService(auth.Options{DB: pool, Hasher: auth.NewHasher(), Sessions: sessions, Audit: rec})
+	// Without the lockout, TestHardenx could not see whether it tells that an
+	// account exists.
+	limits := config.Default().Auth
+	authn := auth.NewService(auth.Options{
+		DB: pool, Hasher: auth.NewHasher(), Sessions: sessions, Audit: rec,
+		Throttle: auth.ThrottleConfig{
+			MaxFailures: limits.LoginMaxFailures, Lockout: limits.LoginLockout, LockoutMax: limits.LoginLockoutMax,
+		},
+	})
 	tvol, err := storage.OpenVolume(filepath.Join(t.TempDir(), "templates"))
 	if err != nil {
 		t.Fatal(err)
@@ -224,6 +233,9 @@ func newStackOn(t *testing.T, pool *sql.DB) *stack {
 		Backup:        backup.NewMonitor(backup.MonitorOptions{DB: pool}),
 		Renderer:      stackRenderer{},
 		PasswordReset: pwreset.New(pwreset.Options{DB: pool, Audit: rec, Auth: authn, Mail: mailtest.New(t, pool, &mailtest.Outbox{}), TTL: time.Hour}),
+	}
+	for _, f := range change {
+		f(&s.opts)
 	}
 	s.srv = New(config.Default().Server, slog.New(slog.DiscardHandler), s.opts)
 
