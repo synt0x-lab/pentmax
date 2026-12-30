@@ -1,6 +1,6 @@
 # Security policy
 
-pentmax holds the most sensitive data a security team has: findings,
+Pentmax holds the most sensitive data a security team has: findings,
 evidence and credentials of its clients. We take reports about its
 security seriously and thank everyone who makes one.
 
@@ -49,7 +49,7 @@ security fixes; upgrade to it to stay supported.
 
 In scope:
 
-- the pentmax server (internal application and API, client portal and
+- the Pentmax server (internal application and API, client portal and
   portal API, job runner, administration commands);
 - the renderer (Typst and Pandoc behind its token);
 - the command-line client `pentmax-cli`;
@@ -63,8 +63,8 @@ Out of scope:
 - findings that need root on the host, or a compromised administrator
   account, unless they cross a boundary the threat model promises
   (for example, reading the audit keys without host access);
-- vulnerabilities in third-party dependencies that pentmax does not
-  expose; please report those upstream, and tell us if pentmax is
+- vulnerabilities in third-party dependencies that Pentmax does not
+  expose; please report those upstream, and tell us if Pentmax is
   affected;
 - missing headers or best practices without a demonstrable impact;
 - social engineering and physical attacks;
@@ -77,7 +77,7 @@ your own installation that respects this policy: no access to other
 people's data, no degradation of services you do not own, and time for
 us to fix the issue before you publish.
 
-## How pentmax is secured
+## How Pentmax is secured
 
 - [Threat model](docs/security/THREAT_MODEL.md): assets, trust boundaries,
   STRIDE per boundary and the accepted risks.
@@ -86,7 +86,7 @@ us to fix the issue before you publish.
 
 ## Known limits
 
-- **No independent review yet.** pentmax has been tested by its authors:
+- **No independent review yet.** Pentmax has been tested by its authors:
   a white-box self-assessment against the threat model and OWASP ASVS 5.0
   level 2 with authenticated ZAP scans, automated security tests and
   scans, and a full test and scan run before the first release. No

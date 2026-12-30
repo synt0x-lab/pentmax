@@ -171,7 +171,7 @@ func checkTemplate(files map[string][]byte) error {
 		case !render.ValidPath(p):
 			return &TemplateError{Detail: fmt.Sprintf("invalid file path %q", p)}
 		case Reserved(p):
-			return &TemplateError{Detail: fmt.Sprintf("%q is reserved for pentmax", p)}
+			return &TemplateError{Detail: fmt.Sprintf("%q is reserved for Pentmax", p)}
 		}
 	}
 	return nil

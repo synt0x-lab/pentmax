@@ -60,7 +60,7 @@ export function templateDownloadUrl(v: Pick<ReportTemplateVersion, "id" | "templ
 export function deleteBlockedText(v: Pick<ReportTemplateVersion, "delete_blocked">): string | null {
   switch (v.delete_blocked) {
     case "builtin":
-      return "Built-in: it ships with pentmax and cannot be deleted. Download it to start your own template.";
+      return "Built-in: it ships with Pentmax and cannot be deleted. Download it to start your own template.";
     case "in_use":
       return "In use: a report was rendered with this version. Deleting it would make that report impossible to reproduce.";
     case undefined:

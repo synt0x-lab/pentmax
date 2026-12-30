@@ -184,7 +184,7 @@ const errorCodeTexts: Partial<Record<string, string>> = {
   killed: "Rendering used too much memory.",
   output_too_large: "The PDF, or the PDF and the DOCX together, are larger than the renderer allows.",
   unsupported: "The renderer cannot make DOCX files (it has no Pandoc). Ask for a version without DOCX, or ask the administrator.",
-  docx_invalid: "The DOCX failed pentmax's safety check and was not stored. The problems are below; please report them.",
+  docx_invalid: "The DOCX failed Pentmax's safety check and was not stored. The problems are below; please report them.",
   bundle_too_large: "The report data with its images is larger than the renderer allows.",
   template_unavailable: "The stored template is missing or damaged. Contact the administrator.",
   template_invalid: "The template is not valid.",

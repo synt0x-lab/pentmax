@@ -253,7 +253,7 @@ func (a *reportTemplatesAPI) writeError(w http.ResponseWriter, r *http.Request, 
 			"The name in template.json is not the name of this template.")
 	case errors.Is(err, templates.ErrBuiltin):
 		writeProblemCode(w, r, http.StatusConflict, codeTemplateBuiltin,
-			"Built-in templates ship with pentmax and cannot be changed or deleted. Download one to start your own template.")
+			"Built-in templates ship with Pentmax and cannot be changed or deleted. Download one to start your own template.")
 	case errors.Is(err, templates.ErrInUse):
 		writeProblemCode(w, r, http.StatusConflict, codeTemplateInUse,
 			"A report was rendered with this version. Deleting it would make that report impossible to reproduce.")

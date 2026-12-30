@@ -82,7 +82,7 @@ export function DiskSection() {
           </dl>
           <p className="text-xs text-ink-muted">
             MySQL updates its size figures about once a day. The free space of the database server and of an S3 bucket
-            is not visible to pentmax; watch them where they run.
+            is not visible to Pentmax; watch them where they run.
           </p>
         </>
       )}

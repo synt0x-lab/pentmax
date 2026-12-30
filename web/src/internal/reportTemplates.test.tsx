@@ -85,7 +85,7 @@ describe("report templates page", () => {
     expect(within(v2).getByRole<HTMLButtonElement>("button", { name: "Delete acme version 2" }).disabled).toBe(false);
 
     const defaultCard = screen.getByRole("region", { name: "Template default" });
-    expect(within(defaultCard).getByText(/ships with pentmax/)).toBeDefined();
+    expect(within(defaultCard).getByText(/ships with Pentmax/)).toBeDefined();
     expect(within(defaultCard).queryByLabelText(/Upload new version/)).toBeNull();
     const link = within(defaultCard).getByRole("link", { name: "Download" });
     expect(link.getAttribute("href")).toBe(`${window.location.origin}${base}/${dID}/versions/${builtin.versions[0]?.id ?? ""}/content`);
@@ -180,7 +180,7 @@ describe("report templates page", () => {
 describe("report template helpers", () => {
   it("explains blocked deletion", () => {
     expect(deleteBlockedText(version(1, { delete_blocked: "in_use" }) as never)).toContain("impossible to reproduce");
-    expect(deleteBlockedText(version(1, { delete_blocked: "builtin" }) as never)).toContain("ships with pentmax");
+    expect(deleteBlockedText(version(1, { delete_blocked: "builtin" }) as never)).toContain("ships with Pentmax");
     expect(deleteBlockedText(version(1) as never)).toBeNull();
   });
 

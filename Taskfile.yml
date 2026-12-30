@@ -219,7 +219,7 @@ tasks:
     deps: [vuln:go, vuln:deps, vuln:web, vuln:typst]
 
   vuln:go:
-    desc: Reachable vulnerabilities in Go code and the standard library (govulncheck; pentmax and the Caddy build; exceptions in osv-scanner.toml)
+    desc: Reachable vulnerabilities in Go code and the standard library (govulncheck; Pentmax and the Caddy build; exceptions in osv-scanner.toml)
     cmds:
       # scripts/vulncheck applies the reviewed exceptions of osv-scanner.toml
       # to govulncheck's result: one exception list for both.

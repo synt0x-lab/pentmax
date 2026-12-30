@@ -38,7 +38,7 @@ const uploadTimeout = 15 * time.Minute
 // finding (-from); the server allows 30,000 characters per field.
 const maxTextFile = 1 << 20
 
-const usageText = `pentmax-cli - command-line client of pentmax
+const usageText = `pentmax-cli - command-line client of Pentmax
 
 Usage:
   pentmax-cli [global flags] <command> [arguments and flags]
@@ -75,7 +75,7 @@ the flags and -from name; -version must be the version you looked at
 (findings get), so that nobody's change is overwritten.
 
 Global flags:
-  -url URL             the pentmax origin (default $PENTMAX_URL); https,
+  -url URL             the Pentmax origin (default $PENTMAX_URL); https,
                        or http for localhost only
   -token-file FILE     read the API token from FILE (default
                        $PENTMAX_TOKEN_FILE, else $PENTMAX_TOKEN)

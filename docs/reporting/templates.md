@@ -59,7 +59,7 @@ docx/reference.docx  Word styles for the DOCX (optional, see below)
 - `name` is the template's identity: lowercase letters, digits and `-`,
   2 to 63 characters. Every version of a template has the same name.
 - `data_schema` is the report data schema the template was written for.
-  pentmax refuses a template for another schema.
+  Pentmax refuses a template for another schema.
 - `kind` (optional, default `report`) says which data the template reads:
   `report` for reports, `retest` for retest reports
   ([report-data.md](report-data.md#retest-report-data)). A report version
@@ -75,7 +75,7 @@ Package rules:
   other than store and deflate are refused.
 - Paths are plain: no `..`, no hidden files, at most 8 levels and 200
   characters. Names that differ only in case are refused.
-- `data.json`, `pentmax/` and `evidence/` are reserved for pentmax.
+- `data.json`, `pentmax/` and `evidence/` are reserved for Pentmax.
 - `.typ`, `.json`, `.txt` and `.md` files must be valid UTF-8.
 - The upload and the unpacked content are each limited by
   `reports.template_max_bytes` (64 MiB by default), and to 500 files.
@@ -157,7 +157,7 @@ Refused:
 - a catalog that is not a flat object of strings, has duplicate or invalid
   keys, or contains control characters;
 - a catalog named by a locale that is not canonical;
-- a `pentmax.*` key missing from `en`, or using a placeholder pentmax
+- a `pentmax.*` key missing from `en`, or using a placeholder Pentmax
   does not provide for it;
 - a literal key in `t("…")` that `en` does not define.
 
@@ -225,7 +225,7 @@ preview needs a configured renderer, the DOCX preview one with Pandoc.
 
 A report version can also be made with a DOCX, an editable copy for the
 client. The PDF stays the
-document of record. pentmax builds the DOCX itself, with Pandoc in the
+document of record. Pentmax builds the DOCX itself, with Pandoc in the
 renderer; your Typst code is not used for it.
 
 - **Layout:** fixed, after the built-in `default` template (for templates
@@ -235,7 +235,7 @@ renderer; your Typst code is not used for it.
   authorization appendix, or the retest sections. Your Typst code's own
   sections are not used; declare the ones the DOCX should have in the
   manifest ([below](#declared-docx-sections)).
-- **Table of contents:** built by pentmax from the headings of level 1 and
+- **Table of contents:** built by Pentmax from the headings of level 1 and
   2 (sections and findings), each entry a link to its heading. It has no
   page numbers: only a TOC field knows them, and Word asks to update the
   fields of a document that has one when it opens.
@@ -287,7 +287,7 @@ over 16 MiB. A `.docx` file anywhere but `docx/reference.docx` is refused.
 A template can add sections of its own to the DOCX.
 They are declarations,
 not code: a position, a message key for the title and one content source
-from a fixed list. pentmax draws them with the rest of the DOCX, and every
+from a fixed list. Pentmax draws them with the rest of the DOCX, and every
 value is shown as text. The PDF is not affected; there your Typst code
 decides.
 

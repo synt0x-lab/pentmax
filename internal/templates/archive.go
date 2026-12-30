@@ -133,7 +133,7 @@ func ReadZip(b []byte, maxBytes int64) (map[string][]byte, error) {
 			return nil, invalid(name, "invalid path: use letters, digits, '.', '_' and '-', no hidden files, at most %d levels and %d characters",
 				render.MaxDepth, render.MaxPathLength)
 		case report.Reserved(name):
-			return nil, invalid(name, "the path is reserved for pentmax (data.json, pentmax/, evidence/)")
+			return nil, invalid(name, "the path is reserved for Pentmax (data.json, pentmax/, evidence/)")
 		}
 		if other, ok := folded[strings.ToLower(name)]; ok {
 			return nil, invalid(name, "differs from %q only in case", other)
@@ -252,7 +252,7 @@ func parseManifest(b []byte) (Manifest, error) {
 	case !validText(m.Description, 0, 1000) && m.Description != "":
 		return m, errors.New("description must be at most 1000 characters without control characters")
 	case m.DataSchema != report.SchemaVersion:
-		return m, fmt.Errorf("data_schema is %d, but pentmax writes report data schema %d", m.DataSchema, report.SchemaVersion)
+		return m, fmt.Errorf("data_schema is %d, but Pentmax writes report data schema %d", m.DataSchema, report.SchemaVersion)
 	case m.Kind == "":
 		m.Kind = report.KindReport
 	case !slices.Contains(report.Kinds, m.Kind):

@@ -1,6 +1,6 @@
 # Hardening guide
 
-pentmax holds findings, evidence and credentials of your clients. The
+Pentmax holds findings, evidence and credentials of your clients. The
 bundled Compose stack is hardened by default: non-root
 containers, read-only file systems, no capabilities, no egress, encrypted
 files, MFA for every account. Some protections cannot be defaults,
@@ -10,7 +10,7 @@ when something goes wrong.
 
 - [`deploy/README.md`](../../deploy/README.md) is the reference for every
   setting and command. This guide links to it instead of repeating it.
-- [The threat model](THREAT_MODEL.md) says which risks pentmax accepts and
+- [The threat model](THREAT_MODEL.md) says which risks Pentmax accepts and
   why. Section 13 lists the ones that fall to you.
 - Commands written as `pentmax …` run inside the container:
   `docker compose -f deploy/compose.yaml exec pentmax pentmax …` (add
@@ -36,10 +36,10 @@ when something goes wrong.
 
 ## 2. Host
 
-- **One host, for pentmax only.** Other services on the same Docker host
+- **One host, for Pentmax only.** Other services on the same Docker host
   share its kernel and can reach its volumes through Docker.
 - **Disk encryption is required.** Finding text, questionnaire answers,
-  report templates and the database itself are not encrypted by pentmax.
+  report templates and the database itself are not encrypted by Pentmax.
   Only stored files and credentials are (threat model, accepted risks).
   Encrypt the volumes that hold Docker's data and your backups (LUKS or
   your provider's encrypted volumes).
@@ -68,9 +68,9 @@ when something goes wrong.
   every address. The client portal (`/portal/`, `/api/portal/`)
   stays public by design; it reaches nothing without a portal account and
   its second factor.
-- **HSTS.** pentmax sends `Strict-Transport-Security` for two years with
+- **HSTS.** Pentmax sends `Strict-Transport-Security` for two years with
   `includeSubDomains`. Browsers will then refuse plain HTTP for the site
-  name and every name below it. Give pentmax a name of its own
+  name and every name below it. Give Pentmax a name of its own
   (`pentmax.example.com`), not a parent domain that also serves other
   sites.
 - **Domain changes.** Security keys are bound to the site name. Changing
@@ -89,7 +89,7 @@ when something goes wrong.
   container, which reaches only the configured SMTP server.
 - **Mail.** Use an SMTP server with a valid certificate, on 587
   (STARTTLS) or 465 (`PENTMAX_MAIL_TLS=tls`). Keep `PENTMAX_MAIL_TLS=none`
-  for a relay on a network you control. Use a mail account for pentmax
+  for a relay on a network you control. Use a mail account for Pentmax
   alone, allowed to send only as `PENTMAX_MAIL_FROM`, so a leaked
   password cannot send as anyone else. Publish SPF, DKIM and DMARC for the
   sender's domain, so that reset mails are not lost as spam and forged
@@ -148,7 +148,7 @@ when something goes wrong.
 
 Put these into `deploy/pentmax.env` (copy
 [`deploy/pentmax.env.example`](../../deploy/pentmax.env.example)) and run
-`task compose:up`. pentmax refuses to start on an unknown name or a value
+`task compose:up`. Pentmax refuses to start on an unknown name or a value
 out of range, so a typo shows at once.
 
 | Setting | Default | Suggestion |
@@ -195,13 +195,13 @@ Keep these at their defaults unless you know why:
   `pentmax vault rewrap`; remove the old line once the matching `status`
   command shows nothing under it. Audit keys: append a line and keep the
   old ones.
-- **The backup identity** (`backup.key`) never lives on the pentmax host.
+- **The backup identity** (`backup.key`) never lives on the Pentmax host.
   The host holds only the public key (`PENTMAX_BACKUP_RECIPIENTS`), which
   must be a post-quantum one (`age1pq1…`).
 
 ## 7. Database
 
-- pentmax uses two accounts: `pentmax_app` (data only) and
+- Pentmax uses two accounts: `pentmax_app` (data only) and
   `pentmax_migrate` (schema changes). The root password is needed only
   for the bootstrap script and the restore procedure.
 - MySQL is reachable only on the internal `backend` network. If you move
@@ -225,7 +225,7 @@ backup identity must be stored elsewhere.
 
 ## 9. Monitoring
 
-Ship the container logs off the host. pentmax logs JSON, one object per
+Ship the container logs off the host. Pentmax logs JSON, one object per
 line. Alert on these:
 
 | Signal | Field or message | Meaning |
@@ -235,9 +235,9 @@ line. Alert on these:
 | Incomplete backup | `"backup_incomplete":true` | files disappeared while it ran; check the next run |
 | Audit checkpoint missing | no `"audit_checkpoint":true` line for 25 hours | the server is down or its logs no longer arrive |
 | Refused start | error lines ending in `refusing to start` | a key, the database, storage, the renderer or the built-in checklist templates are unusable |
-| Damaged data | `file blob damaged`, `report document digest differs from its file`, `report template file changed` | storage was changed outside pentmax |
+| Damaged data | `file blob damaged`, `report document digest differs from its file`, `report template file changed` | storage was changed outside Pentmax |
 | Crashes | `panic while handling request` | a bug; please report it |
-| Renderer misuse | `renderer request refused: bad token` (renderer log) | something other than pentmax calls the renderer |
+| Renderer misuse | `renderer request refused: bad token` (renderer log) | something other than Pentmax calls the renderer |
 | Rate limits | `portal rate limit reached`, `search rate limit reached` | a client or user scripts against the API |
 | Mail not delivered | `mail delivery failed` (Error); `"code":"smtp_tls"` or `"smtp_no_starttls"` | the SMTP server is down, refuses, or its TLS fails: reset links and invitations do not arrive |
 
@@ -273,10 +273,10 @@ root removed recent events.
   whose signature does not verify.
 - Building from source instead: take a backup, check out the release tag,
   run `task compose:up` (it rebuilds the images and applies migrations
-  before pentmax starts), then the same checks.
+  before Pentmax starts), then the same checks.
 - Base images and tools are pinned by digest, so every release brings
   their updates. Take each release, or rebuild after it, even if nothing
-  in pentmax changed for you.
+  in Pentmax changed for you.
 - `task vuln` checks the Go modules (with reachability), every lockfile,
   the web dependencies and the Rust crates of the bundled Typst for known
   vulnerabilities, if you build from source with the toolchain installed.
@@ -366,14 +366,14 @@ The threat model accepts these risks because the controls are yours:
 - the internal application is reachable from every address until you
   restrict it (section 3);
 - engagement text, questionnaire answers and templates are not
-  encrypted by pentmax; disk encryption is (section 2);
+  encrypted by Pentmax; disk encryption is (section 2);
 - a host compromise yields the keys (section 11);
 - authenticator codes can be phished; security keys cannot (section 4);
 - an API token bypasses the second factor until it expires (section 4);
 - purged data survives in backup archives until they are deleted
   (section 8);
 - the portal and search rate limits start empty after a restart;
-- uploaded files are not scanned for malware; pentmax never shows them
+- uploaded files are not scanned for malware; Pentmax never shows them
   as content, but your own tools may open them;
 - generated DOCX files are checked structurally, not opened in Word;
 - contact notes are visible to the engagement team, client notes are not

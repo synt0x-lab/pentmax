@@ -1,6 +1,6 @@
 # Report data for template authors
 
-A report template is a Typst project. pentmax renders it in the isolated
+A report template is a Typst project. Pentmax renders it in the isolated
 renderer with the files below added. How to
 package, translate and upload a template is in [templates.md](templates.md).
 
@@ -11,7 +11,7 @@ package, translate and upload a template is in [templates.md](templates.md).
 | `main.typ` | your template's entry file |
 | your other files | e.g. `fonts/`, images of your layout, `i18n/` catalogs |
 | `data.json` | the report data, schema 1 |
-| `pentmax/doc.typ` | the pentmax library that renders document trees |
+| `pentmax/doc.typ` | the Pentmax library that renders document trees |
 | `pentmax/i18n.typ` | messages, dates and numbers in the report's locale ([templates.md](templates.md)) |
 | `pentmax/catalog.json` | your catalogs resolved for the report's locale |
 | `evidence/…` | evidence images, named by the data |
@@ -61,7 +61,7 @@ packages, no network.
 - `plain(node)` returns the text of a tree.
 
 An unknown node type stops the render with a compile error: a newer
-pentmax with a newer tree format needs a template made for its schema.
+Pentmax with a newer tree format needs a template made for its schema.
 
 ## Times
 

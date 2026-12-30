@@ -29,7 +29,7 @@ func runSMTPForward(ctx context.Context, args []string, e env) int {
 	fs := flag.NewFlagSet("smtp-forward", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	configFile := fs.String("config", "", "path to the YAML configuration file (default: $"+config.EnvConfigFile+")")
-	listen := fs.String("listen", ":2525", "address to accept pentmax's connections on")
+	listen := fs.String("listen", ":2525", "address to accept Pentmax's connections on")
 	healthListen := fs.String("health-listen", "127.0.0.1:2526",
 		"loopback address of the readiness endpoint GET /readyz for the container health check (empty: none)")
 	if err := fs.Parse(args); err != nil {

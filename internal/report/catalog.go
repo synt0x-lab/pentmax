@@ -155,7 +155,7 @@ func CheckLibraryMessages(en map[string]string) []string {
 	var problems []string
 	for _, k := range slices.Sorted(maps.Keys(libraryMessages)) {
 		if _, ok := en[k]; !ok {
-			problems = append(problems, fmt.Sprintf("the message %q of the pentmax library is missing", k))
+			problems = append(problems, fmt.Sprintf("the message %q of the Pentmax library is missing", k))
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(en)) {
@@ -163,7 +163,7 @@ func CheckLibraryMessages(en map[string]string) []string {
 			continue
 		}
 		if _, ok := libraryMessages[k]; !ok {
-			problems = append(problems, fmt.Sprintf("%q is not a message of the pentmax library (pentmax.* is reserved)", k))
+			problems = append(problems, fmt.Sprintf("%q is not a message of the Pentmax library (pentmax.* is reserved)", k))
 			continue
 		}
 		for _, p := range Placeholders(en[k]) {

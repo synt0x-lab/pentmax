@@ -125,7 +125,7 @@ function NewSecret({ name, secret, onDone }: { readonly name: string; readonly s
   return (
     <div className="space-y-2 rounded-md bg-amber-50 p-4" role="region" aria-label="New API token">
       <p className="text-sm font-medium text-amber-900">
-        Copy the token “{name}” now. It is shown only this once; pentmax stores only a hash of it.
+        Copy the token “{name}” now. It is shown only this once; Pentmax stores only a hash of it.
       </p>
       <pre className="overflow-x-auto break-all whitespace-pre-wrap font-mono text-sm" data-testid="new-token">
         {secret}

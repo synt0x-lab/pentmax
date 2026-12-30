@@ -101,7 +101,7 @@ test("admins manage report templates; built-in versions stay", async ({ page }) 
   // The built-in template is installed and says why it cannot be deleted.
   const def = page.getByRole("region", { name: "Template default" });
   await expect(def).toContainText("built-in");
-  await expect(def).toContainText("ships with pentmax");
+  await expect(def).toContainText("ships with Pentmax");
   await expect(def.getByRole("button", { name: "Delete" })).toBeDisabled();
 
   // Its package downloads as an attachment.

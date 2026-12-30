@@ -9,7 +9,7 @@
 |---|---|
 | `compose.yaml` | Compose stack: profile `prod` (caddy, pentmax, migrate, mysql) and profile `dev` (mysql-dev) |
 | `.env.example` | Non-secret settings of the stack; copy to `deploy/.env` |
-| `pentmax.env.example` | Further settings of the pentmax server (session timeouts, retention, …); copy to `deploy/pentmax.env` |
+| `pentmax.env.example` | Further settings of the Pentmax server (session timeouts, retention, …); copy to `deploy/pentmax.env` |
 | `caddy/` | Source build of the Caddy reverse proxy (`main.go`, `Dockerfile`) and its `Caddyfile` |
 | `config/pentmax.example.yaml` | Every configuration key with its default and environment variable |
 | `mysql/init/10-pentmax-users.sh` | Creates the schema and the `pentmax_app` / `pentmax_migrate` accounts |
@@ -140,15 +140,15 @@ schema newer than its own.
 | `PENTMAX_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `PENTMAX_IMAGE`, `PENTMAX_RENDERER_IMAGE`, `PENTMAX_CADDY_IMAGE` | `pentmax:local`, `pentmax-renderer:local`, `pentmax-caddy:local` | The three images; release images by version and digest ([Release images](#release-images)). |
 | `PENTMAX_VERSION`, `PENTMAX_REVISION` | `dev`, empty | Version and commit linked into locally built images. |
-| `PENTMAX_FRONTEND_SUBNET` | `172.31.250.0/28` | Subnet of the internal caddy ↔ pentmax network. pentmax trusts `X-Forwarded-For` only from this range (`server.trusted_proxies`), so login throttling and logs see the real client IP. Change it only if it collides with a host network. |
+| `PENTMAX_FRONTEND_SUBNET` | `172.31.250.0/28` | Subnet of the internal caddy ↔ pentmax network. Pentmax trusts `X-Forwarded-For` only from this range (`server.trusted_proxies`), so login throttling and logs see the real client IP. Change it only if it collides with a host network. |
 
-**Settings of the pentmax server** (every `PENTMAX_*` variable of
+**Settings of the Pentmax server** (every `PENTMAX_*` variable of
 `config/pentmax.example.yaml`, such as `PENTMAX_SESSION_IDLE_TIMEOUT` or
 `PENTMAX_RETENTION_EVIDENCE_DAYS`) go into `deploy/pentmax.env`, one
 `NAME=value` per line; start from `pentmax.env.example`. `deploy/.env`
 does not reach the container. The variables `compose.yaml` sets itself
 (listen address, trusted proxies, key files, WebAuthn) take precedence over
-the file, and pentmax refuses to start on an unknown `PENTMAX_*` name or a
+the file, and Pentmax refuses to start on an unknown `PENTMAX_*` name or a
 value out of range.
 
 The variables of `deploy/.env` can also be set in the environment, e.g. for a test run next
@@ -235,14 +235,14 @@ Mail enables:
 Mails contain fixed texts and links only: no client, engagement, finding
 or credential names.
 
-- **Path:** pentmax has no egress. It connects to the `smtp-forward`
+- **Path:** Pentmax has no egress. It connects to the `smtp-forward`
   container, which relays TCP to the configured server and nowhere else;
   it is the only container besides Caddy with a route out. TLS runs end to
-  end between pentmax and the SMTP server, verified for the configured host
+  end between Pentmax and the SMTP server, verified for the configured host
   name. Its health check asks a readiness endpoint on the container's
   loopback address (`127.0.0.1:2526`), so it never opens a connection to
   the SMTP server.
-- **Settings:** the server goes in `deploy/.env`, so that pentmax and the
+- **Settings:** the server goes in `deploy/.env`, so that Pentmax and the
   forwarder agree. The sender and the user name go in `deploy/pentmax.env`.
   The password goes in `deploy/secrets/smtp_password`, a placeholder that
   `task prod:secrets` creates empty:
@@ -393,7 +393,7 @@ deleted when an engagement is closed or cancelled, or at an entry's expiry.
 
 Admins and pentesters create personal API tokens on their Account page
 for scripts, CI jobs
-and the command-line client. A token is shown once; pentmax stores only its
+and the command-line client. A token is shown once; Pentmax stores only its
 hash. It reaches ten routes (reading engagements, scope items, findings,
 also as a SARIF export, and evidence; with write access also creating and changing findings and
 uploading evidence) of the engagements its user is assigned to, and nothing
@@ -407,7 +407,7 @@ administrative.
   change, deactivation and removal revoke all tokens of the user. A leaked
   token: revoke it, then check the audit log for events with source `token`
   and its `token_id`.
-- **Proxies:** the `Authorization` header must reach pentmax unchanged;
+- **Proxies:** the `Authorization` header must reach Pentmax unchanged;
   Caddy passes it as configured here.
 
 The client is a separate binary,
@@ -487,7 +487,7 @@ engagement content, so purged engagements leave only those behind.
 
 ### Disk space
 
-pentmax checks the free space of its local directories at start and every
+Pentmax checks the free space of its local directories at start and every
 hour: the volume
 backend's directory and the report templates. Below
 `monitoring.min_free_percent` (default 10) it logs, every hour while it
@@ -502,7 +502,7 @@ logged at error level as `disk space could not be read`. Admins see the
 free space, the database and audit log sizes and the stored files on
 **Settings → Disk**. MySQL's size figures there trail by up to a day.
 
-pentmax refuses no write when the disk is low; a full disk makes changes
+Pentmax refuses no write when the disk is low; a full disk makes changes
 fail. It cannot see two places, so watch them where they run:
 
 - the MySQL data volume (`mysql-data` in the Compose stack);
@@ -524,7 +524,7 @@ installation has no files; without `audit_keys` a restore refuses the
 archive. Neither half is useful alone, which is the point.
 
 1. **Create a backup identity** on an offline machine (or one that never
-   runs pentmax), and keep the file there and in a second safe place.
+   runs Pentmax), and keep the file there and in a second safe place.
    It decrypts every backup:
 
    ```sh
@@ -537,7 +537,7 @@ archive. Neither half is useful alone, which is the point.
    decrypt (for example a second key in a safe).
 
    Only post-quantum keys are accepted. If you still have an X25519 key
-   (`age1…`, made by pentmax 0.1.0), create a new one and replace it. Keep
+   (`age1…`, made by Pentmax 0.1.0), create a new one and replace it. Keep
    the old identity file as long as you keep archives made with it: they
    can still be verified and restored.
 2. **Schedule backups.** The directory must be writable by uid 65532:
@@ -577,7 +577,7 @@ archive. Neither half is useful alone, which is the point.
    PENTMAX_AUDIT_KEYS_FILE=./audit_keys pentmax backup verify -in pentmax-20261128T021500Z.age -identity backup.key
    ```
 
-**Restore** goes into an **empty** schema and **empty** volumes; pentmax
+**Restore** goes into an **empty** schema and **empty** volumes; Pentmax
 refuses anything else before it writes. With the same key files in
 `deploy/secrets/` (and the same database passwords):
 
@@ -721,7 +721,7 @@ metadata and SHA-256.
   the directory by hand are ignored; leftovers of failed uploads are
   removed at start.
 - **Backed up with the database** by `pentmax backup`. A version whose
-  file is missing or changed cannot be used; pentmax refuses it instead of
+  file is missing or changed cannot be used; Pentmax refuses it instead of
   rendering other content.
 - **Limit:** `PENTMAX_REPORTS_TEMPLATE_MAX_BYTES` (default 64 MiB, 1 MiB to
   1 GiB) for the upload and, separately, for the unpacked content.
@@ -784,7 +784,7 @@ docker compose -f deploy/compose.yaml exec mysql bash /docker-entrypoint-initdb.
 
 If the database runs on a different host than Pentmax, set
 `database.tls: verify` (and `database.tls_ca_file` for a private CA):
-pentmax then requires TLS and verifies the server certificate and host
+Pentmax then requires TLS and verifies the server certificate and host
 name. `disabled` is acceptable only when MySQL is reachable exclusively over
 a private network on the same host, as in the bundled stack.
 
