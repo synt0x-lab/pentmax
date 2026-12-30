@@ -9,6 +9,12 @@ saveExact: true
 # npm releases are detected and unpublished within days.
 minimumReleaseAge: 20160 # minutes
 minimumReleaseAgeStrict: true
+# Security fix for GHSA-p9q2-3w37-w9wr, taken before it is 14 days old. Only
+# these exact versions; delete the list after 2027-01-09, when all three are.
+minimumReleaseAgeExclude:
+  - minimatch@11.0.25
+  - '@isaacs/nonrecursive-glob-match@1.1.13'
+  - brace-expansion@5.1.6
 
 # Fail if a package's provenance/trust level drops compared to earlier
 # releases (typical sign of a hijacked maintainer account).
