@@ -28,6 +28,11 @@ The release workflow publishes the section of a tag as its release notes:
   defences, one at a time, and fail unless an attack succeeds on every route
   that the missing defence should hold, 32 pairs of defence and route in all.
   gohardenx is used by tests only and is in no published program.
+- The tests also attack the server with four slow clients: one does not
+  finish its headers, one does not finish its body, one does not read the
+  answer, and one stays connected after it and sends nothing. With the default
+  time limits, the server ends all four connections. A second test removes
+  these limits, and fails unless an attack then succeeds.
 - A test compares which routes are for admins only with the API contract.
 
 ## [0.3.0] - 2026-12-23

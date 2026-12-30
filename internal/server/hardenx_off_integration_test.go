@@ -36,6 +36,8 @@ type defence struct {
 	options func(*Options)
 	// handler returns the application of the stack with a fault around it.
 	handler func(*stack, http.Handler) http.Handler
+	// server changes a setting of the server.
+	server func(*http.Server)
 }
 
 const (
@@ -104,6 +106,10 @@ var defences = map[string]defence{
 	"fresh-token":   {options: func(o *Options) { o.Tokens = &cachedTokens{TokenAdmin: o.Tokens} }},
 	"new-session":   {handler: keepSession},
 	"same-answer":   {handler: tellAccounts},
+	// A limit of 0 is none.
+	"time-limits": {server: func(s *http.Server) {
+		s.ReadHeaderTimeout, s.ReadTimeout, s.WriteTimeout, s.IdleTimeout = 0, 0, 0, 0
+	}},
 }
 
 // insteadOf compares names, because comparing some of the policies panics.
@@ -147,6 +153,7 @@ type weakened struct {
 	policies map[string]policy.Policy // route to its replacement
 	options  func(*Options)
 	handler  func(*stack, http.Handler) http.Handler
+	server   func(*http.Server)
 }
 
 // weakPolicy has a name that shows in Server.Routes.
@@ -158,7 +165,7 @@ func (p weakPolicy) Name() string { return weakPrefix + p.Policy.Name() }
 
 // weaken takes d out of the given queries, by name, and of the route tables.
 func weaken(d defence, queries map[string]string) (weakened, error) {
-	w := weakened{policies: map[string]policy.Policy{}, options: d.options, handler: d.handler}
+	w := weakened{policies: map[string]policy.Policy{}, options: d.options, handler: d.handler, server: d.server}
 	if d.query != nil {
 		for name, query := range queries {
 			q, err := d.query(name, query)
@@ -179,7 +186,7 @@ func weaken(d defence, queries map[string]string) (weakened, error) {
 			}
 		}
 	}
-	if len(w.queries)+len(w.policies) == 0 && w.options == nil && w.handler == nil {
+	if len(w.queries)+len(w.policies) == 0 && w.options == nil && w.handler == nil && w.server == nil {
 		return w, fmt.Errorf("there is nothing to weaken")
 	}
 	return w, nil
@@ -219,8 +226,8 @@ func (w weakened) inUse(routes []Route) error {
 	return nil
 }
 
-// newWeakStack builds the stack with w, and its handler.
-func newWeakStack(t *testing.T, w weakened, trace *attack.Trace) (*stack, http.Handler) {
+// newWeakStack builds the stack with w, and the server that the program would start.
+func newWeakStack(t *testing.T, w weakened, trace *attack.Trace) (*stack, *http.Server) {
 	t.Helper()
 	// The route tables are shared. No parallel test runs beside a test that is not
 	// parallel, and Setenv panics in one that is.
@@ -242,10 +249,14 @@ func newWeakStack(t *testing.T, w weakened, trace *attack.Trace) (*stack, http.H
 	if err := w.inUse(s.srv.Routes()); err != nil {
 		t.Fatal(err)
 	}
+	server := s.srv.httpServer()
 	if w.handler != nil {
-		return s, w.handler(s, s.srv.Handler())
+		server.Handler = w.handler(s, server.Handler)
 	}
-	return s, s.srv.Handler()
+	if w.server != nil {
+		w.server(server)
+	}
+	return s, server
 }
 
 var queryNameLine = regexp.MustCompile(`^-- name: (\w+) :\w+\n`)

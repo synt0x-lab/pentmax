@@ -86,6 +86,13 @@ func TestHardenx(t *testing.T) {
 	attack.ProveRoutes(t, hardenxSpec, proofs...)
 }
 
+// TestHardenxTimeLimits takes the time limits of the server out. It is a test of its
+// own because ProveRoutes attacks single routes, and the slow clients attack the
+// server.
+func TestHardenxTimeLimits(t *testing.T) {
+	attack.Prove(t, hardenxSpec, "time-limits")
+}
+
 // hardenxSpec describes the application to gohardenx. The parameter off is empty or
 // a key of defences.
 func hardenxSpec(t *testing.T, off string) attack.Spec {
@@ -102,7 +109,7 @@ func hardenxSpec(t *testing.T, off string) attack.Spec {
 		}
 	}
 	trace := &attack.Trace{}
-	s, target := newWeakStack(t, w, trace)
+	s, server := newWeakStack(t, w, trace)
 	h := &hardenx{stack: s, t: t, password: hashPassword(t), users: map[string]id.ID{}, clients: map[string]id.ID{}}
 	h.users["ada"], h.users["pete"], h.users["paul"] = h.adminID, h.peteID, h.paul
 	h.addUser("hana", identity.RoleAdmin)
@@ -140,7 +147,7 @@ func hardenxSpec(t *testing.T, off string) attack.Spec {
 	ifMatch := map[string]string{"If-Match": `"{version}"`}
 	staffOwners, clientOwners := []string{"pete", "paul"}, []string{"carol", "dave"}
 	return attack.Spec{
-		Target:     attack.Handler(target),
+		Target:     attack.Server(server),
 		Routes:     routes,
 		LoginCheck: getSession,
 		Actors: []attack.Actor{

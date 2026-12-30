@@ -54,6 +54,7 @@ If it fails:
 | `no rule that says who may use`, `LeftOut names a route`, `bad LeftOut` | A route is new or gone, or an entry in `leftOut` is wrong. See step 3. |
 | `but no Proof names`, `reached code that the Proof does not name` | Complete `proofs` in `hardenx_integration_test.go`. |
 | `BROKEN` with `GHX-SESSION` or `GHX-LOGIN` | A login did not end, it kept a session ID from before, or the answer tells whether an account exists. `endings` in `hardenx_login_integration_test.go` says what must end a login. If that is right, repair the application, not the test. If a released version has the problem, follow [SECURITY.md](SECURITY.md). |
+| `BROKEN` with `GHX-SLOW` | The server has no time limit for a slow client. Look at `httpServer` in `server.go` and at the defaults in `internal/config`. Repair these, not the test. If a released version has the problem, follow [SECURITY.md](SECURITY.md). |
 | another `BROKEN` in `TestHardenx/complete` | Somebody could do more than the rule allows. Read the rule first. If it is right, repair the application, not the test. If a released version has the problem, follow [SECURITY.md](SECURITY.md). |
 | `INCONCLUSIVE` … `an allowed actor was turned away` | The policy is stricter than the rule, or the request needs other data. |
 | `did not reach the code in its place`, `no attack reached the code in its place` | A query that the proof names in `Runs` did not run. It may have a new name, or something refuses the request earlier. |
