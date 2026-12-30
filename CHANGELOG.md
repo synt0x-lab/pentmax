@@ -34,6 +34,8 @@ The release workflow publishes the section of a tag as its release notes:
   time limits, the server ends all four connections. A second test removes
   these limits, and fails unless an attack then succeeds.
 - A test compares which routes are for admins only with the API contract.
+- OpenTelemetry 1.48.0 in the Caddy build fixes three vulnerabilities in its
+  exporters. The Caddyfile of Pentmax does not turn these exporters on.
 
 ## [0.3.0] - 2026-12-23
 

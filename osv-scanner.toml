@@ -7,9 +7,27 @@
 # vulnerability IDs through their GHSA and CVE aliases.
 
 # ---------------------------------------------------------------------------
+# Caddy build (deploy/caddy/go.mod).
+
+[[IgnoredVulns]]
+id = "GHSA-fjhj-hvgg-j937"
+ignoreUntil = 2027-02-15
+reason = """
+OpenTelemetry OTLP exporters: a crafted Retry-After answer of the collector
+gets past the retry limit. The six exporters in the Caddy build are fixed
+(otlptrace and otlpmetric 1.48.0, otlplog 0.24.0). What is left is the base
+module otlptrace 1.48.0, which the advisory lists without a fixed version. By
+its text, that module had the retry code only from 1.0.0-RC1 to 1.2.0; since
+then the code is in the exporters. The source of otlptrace 1.48.0 has no retry
+code and no HTTP or gRPC client. This entry hides the ID for the exporters
+too, so do not go back to an older version of them. Remove it when the
+advisory names a last affected version of otlptrace.
+"""
+
+# ---------------------------------------------------------------------------
 # Typst v0.15.1, the prebuilt binary in the renderer image (task vuln:typst
 # scans the Cargo.lock of its source release). No newer Typst
-# release exists (checked 2026-12-19), and we do not rebuild Typst. Common
+# release exists (checked 2026-12-30), and we do not rebuild Typst. Common
 # ground for every entry below: the renderer container has no network route
 # except the internal one to pentmax, no database and no keys; it runs only
 # `typst compile` on a bundle that pentmax writes, with a time limit and one
@@ -127,6 +145,23 @@ in the renderer) and by hayagriva for bibliography entries of templates.
 Links in report data are written into the PDF, not resolved through
 Url::origin().
 """
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0729"
+ignoreUntil = 2027-02-15
+reason = """
+tiny_http 0.12.0: CR and LF accepted in header values. In Typst only the
+preview server of `typst watch` uses it (crates/typst-kit/src/server.rs).
+`typst compile` never starts that server: CompileConfig::new passes no watch
+command, and without one no server is created
+(crates/typst-cli/src/compile.rs). The renderer runs only `typst compile`
+(internal/renderer/typst.go).
+"""
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0730"
+ignoreUntil = 2027-02-15
+reason = "tiny_http 0.12.0: request smuggling through the value of Transfer-Encoding; same scope and reasoning as RUSTSEC-2026-0729."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0186"
