@@ -1,6 +1,9 @@
 # Dependabot version updates. The 14-day cooldown keeps proposals
-# in line with the 14-day minimum release age of the project. Security updates are not
+# in line with the 14-day minimum release age of the project. For images it
+# works only on Docker Hub, where Dependabot can read the release date: the
+# distroless base image (gcr.io) does not wait. Security updates are not
 # delayed by the cooldown; they still go through review and full CI.
+# The ignore rules also stop security updates to the ignored versions.
 # (Settings are repeated per entry: Dependabot's schema has no defaults.)
 version: 2
 
@@ -13,6 +16,11 @@ updates:
     groups:
       go-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # oapi-codegen 2.9 needs yaml/v4 4.0.0, and actionlint 1.7.12 does not
+      # compile with it. Remove this when a newer actionlint does.
+      - dependency-name: github.com/oapi-codegen/oapi-codegen/v2
+        versions: [">=2.9"]
 
   - package-ecosystem: npm # pnpm workspace (pnpm-lock.yaml)
     directory: "/"
@@ -22,6 +30,15 @@ updates:
     groups:
       web-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # Vitest cannot read the Blobs of jsdom 31.3 and newer, so the upload
+      # tests fail. Remove this when Vitest supports them.
+      - dependency-name: jsdom
+        versions: [">=31.3"]
+      # typescript-eslint supports only TypeScript below 6.1 (peer dependency).
+      # Remove this when it supports TypeScript 7.
+      - dependency-name: typescript
+        versions: [">=7"]
 
   - package-ecosystem: docker # base images pinned by digest
     directories: ["/", "/deploy/caddy", "/deploy/renderer"]
@@ -34,6 +51,11 @@ updates:
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 14 }
     open-pull-requests-limit: 5
+    ignore:
+      # MySQL stays on the 8.4 LTS line. Remove this when the project moves to
+      # a newer LTS line.
+      - dependency-name: mysql
+        versions: [">=8.5"]
 
   - package-ecosystem: github-actions # SHA pins, with the version comment
     directory: "/"

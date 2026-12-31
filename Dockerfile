@@ -6,7 +6,8 @@
 #
 # Stages: web (Vite build) -> build (static Go binary embedding web/dist)
 # -> final (distroless/static, non-root, no shell). Every base image is
-# pinned by digest; Dependabot proposes digest updates after a cooldown.
+# pinned by digest; Dependabot proposes digest updates, after a cooldown for
+# the images from Docker Hub.
 # The same image runs `pentmax serve` (default) and `pentmax migrate up`.
 
 # ---------------------------------------------------------------------------
