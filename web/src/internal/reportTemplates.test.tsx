@@ -195,7 +195,7 @@ describe("report template helpers", () => {
   });
 
   it("escapes IDs in download URLs", () => {
-    expect(templateDownloadUrl(version(1, { template_id: "a/b", id: "c?d" }) as never)).toBe(
+    expect(templateDownloadUrl(version(1, { template_id: "a/b", id: "c?d" }))).toBe(
       `${window.location.origin}${base}/a%2Fb/versions/c%3Fd/content`,
     );
   });
